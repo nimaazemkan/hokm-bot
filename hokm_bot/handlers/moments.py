@@ -56,10 +56,24 @@ async def _send_moment(bot: Bot, chat_id: int, moment: dict, sender_name: str,
                 await bot.send_message(chat_id, caption, reply_markup=extra_kb)
         else:
             await bot.send_document(chat_id, fid, caption=caption, reply_markup=extra_kb)
-    except Exception as e:  # فایل حذف شده یا خیلی قدیمی
+    except Exception as e:  # فایل اصلی منقضی شده — از آرشیو بازیابی کن
         log.warning("ارسال لحظه %s ناموفق: %s", moment.get("id"), e)
-        await bot.send_message(chat_id, caption + "\n\n⚠️ (فایل اصلی در دسترس نیست)",
-                               reply_markup=extra_kb)
+        restored = False
+        achat, amsg = moment.get("archive_chat"), moment.get("archive_msg")
+        if achat and amsg:
+            try:
+                await bot.copy_message(chat_id=chat_id, from_chat_id=int(achat),
+                                       message_id=int(amsg))
+                if caption:
+                    await bot.send_message(chat_id, caption + "\n♻️ از آرشیو بازیابی شد",
+                                           reply_markup=extra_kb)
+                restored = True
+            except Exception as e2:
+                log.warning("بازیابی از آرشیو هم ناموفق: %s", e2)
+        if not restored:
+            await bot.send_message(chat_id,
+                                   caption + "\n\n⚠️ (فایل اصلی در دسترس نیست)",
+                                   reply_markup=extra_kb)
 
 
 # ── ثبت لحظه‌ی جدید ──────────────────────────────────────
@@ -79,6 +93,18 @@ async def capture_moment(msg: Message, state: FSMContext) -> None:
     kind, file_id = media
     text = (msg.caption or "").strip()[:400] or None
     moment_id = await db.add_moment(msg.from_user.id, kind, file_id, text)
+
+    # ── آرشیو ابدی: یک نسخه در کانال خصوصی آرشیو (فضای بی‌نهایت تلگرام) ──
+    archive = await db.get_setting("archive_chat")
+    if archive:
+        try:
+            copied = await msg.bot.copy_message(
+                chat_id=int(archive), from_chat_id=msg.chat.id,
+                message_id=msg.message_id,
+            )
+            await db.set_moment_archive(moment_id, int(archive), copied.message_id)
+        except Exception as e:
+            log.warning("آرشیو لحظه ناموفق: %s", e)
 
     group_id = await db.get_setting("group_id")
     posted = False
@@ -103,6 +129,27 @@ async def capture_moment(msg: Message, state: FSMContext) -> None:
 def _now_iso() -> str:
     from datetime import datetime
     return datetime.now().isoformat(timespec="seconds")
+
+
+# ── تنظیم کانال آرشیو ────────────────────────────────────
+@router.channel_post(Command("setarchive"))
+async def cmd_setarchive(msg: Message) -> None:
+    """مدیر در کانال خصوصی آرشیو /setarchive می‌زند تا آرشیو فعال شود."""
+    from ..config import ADMIN_ID
+
+    sender = msg.from_user.id if msg.from_user else None
+    if sender != ADMIN_ID:
+        await msg.answer("⛔️ این دستور فقط برای مدیر باشگاه است.")
+        return
+    await db.set_setting("archive_chat", str(msg.chat.id))
+    await msg.answer(
+        "✅ <b>آرشیو ابدی فعال شد!</b>\n\n"
+        "از این به بعد هر عکس و ویدیویی که در ربات فرستاده شود، یک نسخه‌ی "
+        "دائمی هم در همین کانال ذخیره می‌شود.\n"
+        "اگر روزی فایل اصلی در تلگرام منقضی شود، ربات از همین آرشیو بازیابی می‌کند.\n\n"
+        f"<code>{msg.chat.id}</code>",
+        parse_mode="HTML",
+    )
 
 
 # ── دیدن گالری ───────────────────────────────────────────

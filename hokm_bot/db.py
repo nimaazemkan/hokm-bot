@@ -265,6 +265,15 @@ class Database:
 
     async def _migrate(self) -> None:
         """اضافه‌کردن ستون‌های جدید به دیتابیس‌های قدیمی (بدون از دست رفتن داده)."""
+        cur = await self.conn.execute("PRAGMA table_info(moments)")
+        mcols = {row[1] for row in await cur.fetchall()}
+        for name, ddl in (
+            ("archive_chat", "ALTER TABLE moments ADD COLUMN archive_chat INTEGER"),
+            ("archive_msg", "ALTER TABLE moments ADD COLUMN archive_msg INTEGER"),
+        ):
+            if name not in mcols:
+                await self.conn.execute(ddl)
+
         cur = await self.conn.execute("PRAGMA table_info(games)")
         cols = {row[1] for row in await cur.fetchall()}
         for name, ddl in (
@@ -402,6 +411,15 @@ class Database:
         rows = await cur.fetchall()
         await cur.close()
         return [dict(r) for r in rows]
+
+    async def set_moment_archive(self, moment_id: int, chat_id: int,
+                                 msg_id: int) -> None:
+        """ثبت محل نسخه‌ی آرشیوی یک لحظه (در کانال آرشیو)."""
+        await self.conn.execute(
+            "UPDATE moments SET archive_chat=?, archive_msg=? WHERE id=?",
+            (chat_id, msg_id, moment_id),
+        )
+        await self.conn.commit()
 
     async def get_setting(self, key: str) -> Optional[str]:
         cur = await self.conn.execute("SELECT value FROM settings WHERE key=?", (key,))
