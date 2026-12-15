@@ -135,21 +135,27 @@ def _now_iso() -> str:
 @router.channel_post(Command("setarchive"))
 async def cmd_setarchive(msg: Message) -> None:
     """مدیر در کانال خصوصی آرشیو /setarchive می‌زند تا آرشیو فعال شود."""
+    from ..backup import send_backup_to_archive
     from ..config import ADMIN_ID
 
     sender = msg.from_user.id if msg.from_user else None
-    if sender != ADMIN_ID:
+    # پست ناشناس (به اسم کانال) هم پذیرفته می‌شود؛ کانال در اختیار مدیر است
+    if sender is not None and sender != ADMIN_ID:
         await msg.answer("⛔️ این دستور فقط برای مدیر باشگاه است.")
         return
+
     await db.set_setting("archive_chat", str(msg.chat.id))
     await msg.answer(
         "✅ <b>آرشیو ابدی فعال شد!</b>\n\n"
         "از این به بعد هر عکس و ویدیویی که در ربات فرستاده شود، یک نسخه‌ی "
         "دائمی هم در همین کانال ذخیره می‌شود.\n"
-        "اگر روزی فایل اصلی در تلگرام منقضی شود، ربات از همین آرشیو بازیابی می‌کند.\n\n"
+        "اگر روزی فایل اصلی در تلگرام منقضی شود، ربات از همین آرشیو بازیابی می‌کند.\n"
+        "هر ۶ ساعت هم نسخه‌ی پشتیبان دیتابیس (JSON) همین‌جا گذاشته می‌شود.\n\n"
         f"<code>{msg.chat.id}</code>",
         parse_mode="HTML",
     )
+    # اولین پشتیبان را همین حالا بفرست تا مطمئن شوی کار می‌کند
+    await send_backup_to_archive(msg.bot)
 
 
 # ── دیدن گالری ───────────────────────────────────────────
