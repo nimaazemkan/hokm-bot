@@ -1,25 +1,29 @@
-# ربات باشگاه حکم را در بازه‌های ۵ دقیقه‌ای اجرا می‌کند و دیتابیس را
-# دوباره در مخزن ذخیره می‌کند تا آمار از دست نرود.
 name: hokm-bot
+
+# ─────────────────────────────────────────────────────────────
+#  زنجیره‌ی پیوسته: هر اجرا ۵ ساعت و ۴۵ دقیقه روشن می‌ماند و
+#  اجرای بعدی به‌صورت خودکار در صف می‌ماند و بلافاصله بعد از آن
+#  شروع می‌شود. یعنی ربات عملاً همیشه روشن است (فاصله‌ی ~۲ دقیقه
+#  هر ۶ ساعت که پیام‌ها در آن بازه در تلگرام ذخیره می‌شوند).
+# ─────────────────────────────────────────────────────────────
 
 on:
   schedule:
-    # هر ۵ دقیقه یک بار (کمترین فاصله‌ای که گیت‌هاب اجازه می‌دهد)
-    - cron: "*/5 * * * *"
-  workflow_dispatch:          # اجرای دستی از تب Actions
+    - cron: "*/15 * * * *"      # نگهبان: اگر زنجیره پاره شد، دوباره وصل کن
+  workflow_dispatch:            # اجرای دستی
 
-# اجراها روی هم نیفتند
+# یک اجرا در حال اجرا + یکی در صف؛ بقیه جایگزین صف می‌شوند
 concurrency:
   group: hokm-bot
   cancel-in-progress: false
 
 permissions:
-  contents: write             # برای ذخیره‌ی دیتابیس در مخزن
+  contents: write
 
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 360          # سقف گیت‌هاب ۶ ساعت است
 
     steps:
       - uses: actions/checkout@v4
@@ -32,29 +36,36 @@ jobs:
       - name: نصب پیش‌نیازها
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libraqm0 fonts-dejavu-core
+          sudo apt-get install -y -qq libraqm0 sqlite3
           pip install -q -r requirements.txt
 
-      - name: اجرای ربات (۲۸۰ ثانیه)
+      - name: بازیابی دیتابیس
+        run: |
+          if [ -f hokm.db.bak ]; then
+            cp hokm.db.bak hokm.db
+            echo "✅ دیتابیس بازیابی شد: $(stat -c%s hokm.db) بایت"
+          else
+            echo "ℹ️ دیتابیس تازه ساخته می‌شود"
+          fi
+
+      - name: اجرای ربات — زنجیره‌ی ۵ ساعت و ۴۵ دقیقه
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           ADMIN_ID: ${{ secrets.ADMIN_ID }}
           API_BASE_URL: ${{ secrets.API_BASE_URL }}
           PROXY_URL: ${{ secrets.PROXY_URL }}
-          RUN_SECONDS: "280"
+          RUN_SECONDS: "20700"
           DB_PATH: "hokm.db"
           MPLCONFIGDIR: "/tmp/mpl"
-        run: python -u bot.py
-
-      - name: ذخیره‌ی دیتابیس در مخزن
-        if: always()
+          PYTHONUNBUFFERED: "1"
         run: |
-          git config user.name  "hokm-bot"
-          git config user.email "hokm-bot@users.noreply.github.com"
-          git add -f hokm.db || true
-          if git diff --cached --quiet; then
-            echo "تغییری در دیتابیس نبود"
-          else
-            git commit -m "db update $(date -u +%Y-%m-%dT%H:%M) [skip ci]"
-            git push || echo "push ناموفق (احتمالاً اجرای همزمان)"
-          fi
+          # هر ۳۰ دقیقه یک نسخه از دیتابیس در مخزن ذخیره می‌شود
+          ( while true; do sleep 1800; bash scripts/ci_snapshot.sh; done ) &
+          SNAP=$!
+          python -u bot.py
+          kill "$SNAP" 2>/dev/null || true
+          bash scripts/ci_snapshot.sh
+
+      - name: ذخیره‌ی نهایی دیتابیس (حتی در صورت خطا)
+        if: always()
+        run: bash scripts/ci_snapshot.sh
