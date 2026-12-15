@@ -36,7 +36,7 @@ jobs:
       - name: نصب پیش‌نیازها
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libraqm0 sqlite3
+          sudo apt-get install -y -qq libraqm0
           pip install -q -r requirements.txt
 
       - name: بازیابی دیتابیس
@@ -59,13 +59,14 @@ jobs:
           MPLCONFIGDIR: "/tmp/mpl"
           PYTHONUNBUFFERED: "1"
         run: |
-          # هر ۳۰ دقیقه یک نسخه از دیتابیس در مخزن ذخیره می‌شود
-          ( while true; do sleep 1800; bash scripts/ci_snapshot.sh; done ) &
+          # یک نسخه‌ی فوری در شروع، بعد هر ۳۰ دقیقه
+          python hokm_bot/ci_snapshot.py || true
+          ( while true; do sleep 1800; python hokm_bot/ci_snapshot.py || true; done ) &
           SNAP=$!
           python -u bot.py
           kill "$SNAP" 2>/dev/null || true
-          bash scripts/ci_snapshot.sh
+          python hokm_bot/ci_snapshot.py || true
 
       - name: ذخیره‌ی نهایی دیتابیس (حتی در صورت خطا)
         if: always()
-        run: bash scripts/ci_snapshot.sh
+        run: python hokm_bot/ci_snapshot.py || true
