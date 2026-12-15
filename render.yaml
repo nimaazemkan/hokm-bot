@@ -1,0 +1,15 @@
+services:
+  - type: worker
+    name: hokm-bot
+    runtime: python
+    plan: starter            # پلن رایگان Render برای worker مناسب نیست
+    buildCommand: pip install -r requirements.txt
+    startCommand: python bot.py
+    autoDeploy: true
+    envVars:
+      - key: DB_PATH
+        value: /data/hokm.db
+    disk:
+      name: hokm-data
+      mountPath: /data
+      sizeGB: 1

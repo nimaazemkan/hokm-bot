@@ -1,0 +1,21 @@
+[Unit]
+Description=Hokm Club Telegram Bot (باشگاه حکم بازان میانه)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# مسیر پروژه رو با مسیر واقعی خودت عوض کن
+WorkingDirectory=/opt/hokm_bot
+ExecStart=/usr/bin/python3 bot.py
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+# امنیت پایه
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

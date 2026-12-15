@@ -1,0 +1,311 @@
+"""ثبت نتیجه هر دست بازی + ساخت پوستر قهرمان."""
+from __future__ import annotations
+
+import re
+from datetime import date
+from io import BytesIO
+
+from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, FSInputFile, Message
+
+from .. import texts
+from ..approval import notify_admin_new_game
+from ..champion import build_poster, maybe_ai_enhance
+from ..config import ADMIN_ID, AUTO_APPROVE_ADMIN, CHARTS_DIR
+from ..db import db, side_of, winners_of
+from ..keyboards import (
+    MENU_LABELS, after_save_kb, confirm_kb, main_menu, opp_picker,
+    partner_picker,
+)
+from ..utils import en_digits, fa_date, fa_num
+
+router = Router()
+
+
+class Rec(StatesGroup):
+    partner = State()
+    opp1 = State()
+    opp2 = State()
+    score = State()
+    confirm = State()
+
+
+def parse_score(text: str) -> tuple[int, int] | None:
+    """«7-3» یا «7 بر 3» یا «۷:۳» → (7, 3)"""
+    t = en_digits(text).strip()
+    t = re.sub(r"\s*(بر|با|vs|:)\s*", "-", t, flags=re.IGNORECASE)
+    t = re.sub(r"[^\d\-/]", "", t)
+    parts = [p for p in re.split(r"[-/]", t) if p]
+    if len(parts) != 2:
+        return None
+    if not all(p.isdigit() for p in parts):
+        return None
+    a, b = int(parts[0]), int(parts[1])
+    if a > 99 or b > 99:
+        return None
+    return a, b
+
+
+async def _begin(msg: Message, state: FSMContext) -> None:
+    """شروع فلوی ثبت نتیجه از دکمه منو یا دکمه «ثبت دست بعدی»."""
+    me = await db.get_user(msg.from_user.id)
+    if me is None:
+        await msg.answer(texts.NOT_REGISTERED)
+        return
+    users = await db.list_users()
+    if len(users) < 4:
+        await msg.answer(texts.REC_NEED_4.format(count=fa_num(len(users))))
+        return
+    others = [u for u in users if u.telegram_id != msg.from_user.id]
+    await state.set_state(Rec.partner)
+    await state.update_data(me=msg.from_user.id)
+    await msg.answer(texts.REC_CHOOSE_PARTNER, reply_markup=partner_picker(others, 0))
+
+
+@router.message(F.text == texts.MENU_RECORD)
+async def menu_record(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    await _begin(message, state)
+
+
+@router.callback_query(F.data == "menu:record")
+async def cb_menu_record(cb: CallbackQuery, state: FSMContext) -> None:
+    await cb.answer()
+    assert cb.message is not None
+    await _begin(cb.message, state)
+
+
+# ── انتخاب همبازی‌ها ──────────────────────────────────────
+async def _page_users(state: FSMContext, exclude: set[int]) -> list:
+    users = await db.list_users()
+    return [u for u in users if u.telegram_id not in exclude]
+
+
+@router.callback_query(Rec.partner, F.data.startswith("rec:partner:"))
+async def pick_partner(cb: CallbackQuery, state: FSMContext) -> None:
+    parts = cb.data.split(":")  # rec:partner:<uid|page>:<n>
+    data = await state.get_data()
+    me = data["me"]
+    if parts[2] == "page":
+        users = await _page_users(state, {me})
+        await cb.message.edit_reply_markup(reply_markup=partner_picker(users, int(parts[3])))
+        await cb.answer()
+        return
+    partner_id = int(parts[2])
+    if partner_id == me:
+        await cb.answer(texts.H2H_SAME, show_alert=True)
+        return
+    await state.update_data(partner=partner_id)
+    await state.set_state(Rec.opp1)
+    users = await _page_users(state, {me, partner_id})
+    await cb.message.edit_text(texts.REC_CHOOSE_OPP1, reply_markup=opp_picker(users, 0, "opp1"))
+    await cb.answer()
+
+
+@router.callback_query(Rec.opp1, F.data.startswith("rec:opp1:"))
+async def pick_opp1(cb: CallbackQuery, state: FSMContext) -> None:
+    parts = cb.data.split(":")
+    data = await state.get_data()
+    exclude = {data["me"], data["partner"]}
+    if parts[2] == "page":
+        users = await _page_users(state, exclude)
+        await cb.message.edit_reply_markup(
+            reply_markup=opp_picker(users, int(parts[3]), "opp1"))
+        await cb.answer()
+        return
+    opp1 = int(parts[2])
+    if opp1 in exclude:
+        await cb.answer("این نفر قبلاً انتخاب شده! 🚫", show_alert=True)
+        return
+    await state.update_data(opp1=opp1)
+    await state.set_state(Rec.opp2)
+    users = await _page_users(state, exclude | {opp1})
+    await cb.message.edit_text(texts.REC_CHOOSE_OPP2, reply_markup=opp_picker(users, 0, "opp2"))
+    await cb.answer()
+
+
+@router.callback_query(Rec.opp2, F.data.startswith("rec:opp2:"))
+async def pick_opp2(cb: CallbackQuery, state: FSMContext) -> None:
+    parts = cb.data.split(":")
+    data = await state.get_data()
+    exclude = {data["me"], data["partner"], data["opp1"]}
+    if parts[2] == "page":
+        users = await _page_users(state, exclude)
+        await cb.message.edit_reply_markup(
+            reply_markup=opp_picker(users, int(parts[3]), "opp2"))
+        await cb.answer()
+        return
+    opp2 = int(parts[2])
+    if opp2 in exclude:
+        await cb.answer("این نفر قبلاً انتخاب شده! 🚫", show_alert=True)
+        return
+    await state.update_data(opp2=opp2)
+    await state.set_state(Rec.score)
+    await cb.message.edit_text(texts.REC_ASK_SCORE)
+    await cb.answer()
+
+
+# ── امتیاز + تأیید ────────────────────────────────────────
+@router.message(Rec.score, F.text, ~F.text.in_(MENU_LABELS))
+async def ask_score(msg: Message, state: FSMContext) -> None:
+    if msg.text.strip() in ("بازگشت", "انصراف", "❌ انصراف"):
+        await state.clear()
+        await msg.answer(texts.REC_CANCELLED, reply_markup=main_menu())
+        return
+    score = parse_score(msg.text)
+    if score is None:
+        await msg.answer(texts.REC_SCORE_INVALID)
+        return
+    sa, sb = score
+    data = await state.get_data()
+    partner = await db.get_user(data["partner"])
+    opp1 = await db.get_user(data["opp1"])
+    opp2 = await db.get_user(data["opp2"])
+    me = await db.get_user(data["me"])
+    if not all((partner, opp1, opp2, me)):
+        await state.clear()
+        await msg.answer("⚠️ یکی از بازیکنان دیگه ثبت‌نام نیست؛ دوباره شروع کن.",
+                         reply_markup=main_menu())
+        return
+
+    if sa > sb:
+        winners = f"{me.full_name} + {partner.full_name}"
+    elif sb > sa:
+        winners = f"{opp1.full_name} + {opp2.full_name}"
+    else:
+        winners = "🤝 مساوی"
+
+    await state.update_data(score_a=sa, score_b=sb)
+    await state.set_state(Rec.confirm)
+    text = (
+        f"{texts.REC_CONFIRM_TITLE}\n\n"
+        f"{texts.REC_TEAM_YOU}: <b>{me.full_name} + {partner.full_name}</b>\n"
+        f"{texts.REC_TEAM_OPP}: <b>{opp1.full_name} + {opp2.full_name}</b>\n"
+        f"{texts.REC_RESULT}: <b>{fa_num(sa)} بر {fa_num(sb)}</b>\n"
+        f"{texts.REC_WINNER}: <b>{winners}</b>\n"
+        f"{texts.REC_DATE}: {fa_date(date_now())}"
+    )
+    await msg.answer(text, reply_markup=confirm_kb())
+
+
+def date_now():
+    from datetime import date
+    return date.today()
+
+
+@router.callback_query(Rec.confirm, F.data == "rec:confirm")
+async def confirm_save(cb: CallbackQuery, state: FSMContext) -> None:
+    data = await state.get_data()
+    sa, sb = data["score_a"], data["score_b"]
+    me_id = data["me"]
+
+    # آیا این نتیجه باید تأیید مدیر را بگیرد؟
+    auto_ok = AUTO_APPROVE_ADMIN and me_id == ADMIN_ID
+    status = "approved" if auto_ok else "pending"
+
+    game_id = await db.add_game(
+        recorded_by=me_id,
+        team_a=(me_id, data["partner"]),
+        team_b=(data["opp1"], data["opp2"]),
+        score_a=sa, score_b=sb,
+        status=status,
+    )
+    await state.clear()
+
+    users = {u.telegram_id: u for u in await db.list_users()}
+    a_name = f"{users[me_id].full_name} + {users[data['partner']].full_name}"
+    b_name = f"{users[data['opp1']].full_name} + {users[data['opp2']].full_name}"
+    if sa > sb:
+        winners, score = a_name, f"{fa_num(sa)} بر {fa_num(sb)}"
+    elif sb > sa:
+        winners, score = b_name, f"{fa_num(sb)} بر {fa_num(sa)}"
+    else:
+        winners, score = "🤝 مساوی", f"{fa_num(sa)} بر {fa_num(sb)}"
+
+    if auto_ok:
+        await cb.message.edit_text(
+            f"{texts.REC_AUTO_APPROVED}\n\n"
+            f"{texts.REC_WINNER}: <b>{winners}</b>\n"
+            f"{texts.REC_RESULT}: {score}",
+            reply_markup=after_save_kb(game_id),
+        )
+        await cb.answer("✅ ثبت و تأیید شد")
+        return
+
+    await cb.message.edit_text(
+        f"{texts.REC_PENDING}\n\n"
+        f"{texts.REC_WINNER}: <b>{winners}</b>\n"
+        f"{texts.REC_RESULT}: {score}",
+        reply_markup=after_save_kb(game_id, pending=True),
+    )
+    await cb.answer("⏳ ارسال شد برای تأیید مدیر")
+    sent = await notify_admin_new_game(cb.bot, game_id)
+    if not sent:
+        await cb.message.answer(texts.ADMIN_SEND_FAIL)
+
+
+# ── پوستر قهرمان ─────────────────────────────────────────
+@router.callback_query(F.data.startswith("rec:poster:"))
+async def make_poster(cb: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    game_id = int(cb.data.split(":")[2])
+    game = await db.get_game(game_id)
+    if game is None:
+        await cb.answer("بازی پیدا نشد", show_alert=True)
+        return
+    if game.get("status") == "pending":
+        await cb.answer(texts.POSTER_WAIT_APPROVAL, show_alert=True)
+        return
+    if game.get("status") == "rejected":
+        await cb.answer(texts.POSTER_REJECTED, show_alert=True)
+        return
+    await cb.answer(texts.POSTER_BUSY)
+
+    w1, w2 = winners_of(game)
+    users = {u.telegram_id: u for u in await db.list_users()}
+    winners_info = []
+    for uid in (w1, w2):
+        u = users.get(uid)
+        if u is None:
+            continue
+        photo_bytes = None
+        if u.photo_file_id:
+            try:
+                buf = BytesIO()
+                await cb.bot.download(u.photo_file_id, destination=buf)
+                photo_bytes = buf.getvalue()
+            except Exception:
+                photo_bytes = None
+        winners_info.append({"name": u.full_name, "photo": photo_bytes})
+
+    if not winners_info:
+        await cb.answer("⚠️ برنده‌ها پیدا نشدند", show_alert=True)
+        return
+
+    sa, sb = game["score_a"], game["score_b"]
+    if sa >= sb:
+        score_text = f"{fa_num(sa)} بر {fa_num(sb)}"
+    else:
+        score_text = f"{fa_num(sb)} بر {fa_num(sa)}"
+
+    played = game["played_at"][:10]
+    date_text = fa_date(date.fromisoformat(played)) if _valid_date(played) else fa_num(played)
+
+    try:
+        out = CHARTS_DIR / f"poster_{game_id}.png"
+        build_poster(winners_info, score_text, date_text, out)
+        out = await maybe_ai_enhance(out, CHARTS_DIR / f"poster_ai_{game_id}.png")
+        await cb.message.answer_photo(
+            FSInputFile(str(out)), caption=texts.POSTER_DONE)
+    except Exception:
+        await cb.message.answer(texts.POSTER_FAIL)
+
+
+def _valid_date(s: str) -> bool:
+    try:
+        date.fromisoformat(s)
+        return True
+    except ValueError:
+        return False

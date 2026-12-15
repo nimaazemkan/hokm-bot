@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.env
+*.db
+*.db-journal
+bot.log
+doctor-report.txt
+output/
+hokm_bot/.mplconfig/
+hokm_bot/assets/img/charts/
+.pytest_cache/
