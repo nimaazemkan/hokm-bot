@@ -19,6 +19,7 @@ from aiogram.fsm.storage.memory import MemoryStorage  # noqa: F401  (fallback)
 from hokm_bot.config import (ADMIN_ID, API_BASE_URL, BOT_TOKEN, DB_PATH,
                              PROXY_URL)
 from hokm_bot.fstorage import SQLiteStorage
+from hokm_bot import backup
 from hokm_bot.db import db
 from hokm_bot.handlers import (
     admin, birthday, chat, fallback, games, moments, start, stats,
@@ -174,6 +175,19 @@ async def main() -> None:
         # زمان‌بند تبریک تولد
         task = asyncio.create_task(birthday.birthday_loop(bot))
 
+        # پشتیبان دیتابیس در کانال آرشیو — در شروع هر اجرا و هر ۶ ساعت
+        async def _backup_loop() -> None:
+            while True:
+                try:
+                    await backup.send_backup_to_archive(bot)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    log.warning("پشتیبان‌گیری ناموفق: %s", e)
+                await asyncio.sleep(6 * 3600)
+
+        backup_task = asyncio.create_task(_backup_loop())
+
         # خاموشی نرم برای اجرای دوره‌ای
         if RUN_SECONDS > 0:
             async def _stopper() -> None:
@@ -187,6 +201,7 @@ async def main() -> None:
             await dp.start_polling(bot)
         finally:
             task.cancel()
+            backup_task.cancel()
     finally:
         await db.close()
         await dp.storage.close()
