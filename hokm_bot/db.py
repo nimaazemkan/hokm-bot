@@ -382,6 +382,27 @@ class Database:
 
 
     # ── تنظیمات ──────────────────────────────────────────
+    async def export_games(self) -> list[dict]:
+        """همه‌ی بازی‌ها (هر وضعیتی) همراه با نام بازیکنان."""
+        cur = await self.conn.execute(
+            """
+            SELECT g.*,
+                   ua1.first_name || ' ' || ua1.last_name AS a1,
+                   ua2.first_name || ' ' || ua2.last_name AS a2,
+                   ub1.first_name || ' ' || ub1.last_name AS b1,
+                   ub2.first_name || ' ' || ub2.last_name AS b2
+              FROM games g
+              LEFT JOIN users ua1 ON ua1.telegram_id = g.team_a_p1
+              LEFT JOIN users ua2 ON ua2.telegram_id = g.team_a_p2
+              LEFT JOIN users ub1 ON ub1.telegram_id = g.team_b_p1
+              LEFT JOIN users ub2 ON ub2.telegram_id = g.team_b_p2
+             ORDER BY g.id
+            """
+        )
+        rows = await cur.fetchall()
+        await cur.close()
+        return [dict(r) for r in rows]
+
     async def get_setting(self, key: str) -> Optional[str]:
         cur = await self.conn.execute("SELECT value FROM settings WHERE key=?", (key,))
         row = await cur.fetchone()

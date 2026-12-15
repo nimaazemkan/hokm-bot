@@ -4,7 +4,7 @@ from __future__ import annotations
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import BufferedInputFile, CallbackQuery, Message
 
 from .. import texts
 from ..approval import game_card, notify_players, review_kb, users_map
@@ -38,6 +38,58 @@ async def cmd_pending(msg: Message, state: FSMContext) -> None:
                      texts.ADMIN_PENDING_COUNT.format(n=len(pending)))
     for g in pending[:20]:
         await msg.answer(game_card(g, users), reply_markup=review_kb(g["id"]))
+
+
+@router.message(Command("export"))
+async def cmd_export(msg: Message) -> None:
+    """ارسال کل آمار به‌صورت CSV و JSON (فقط مدیر)."""
+    if not _is_admin(msg.from_user.id):
+        await msg.answer(texts.ADMIN_ONLY)
+        return
+
+    import csv
+    import io
+    import json
+    from datetime import datetime
+
+    games = await db.export_games()
+    users = await db.list_users()
+
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["شماره", "تاریخ بازی", "تیم الف", "تیم ب",
+                "امتیاز الف", "امتیاز ب", "برنده", "وضعیت", "ثبت‌کننده"])
+    for g in games:
+        winner = g["a1"] and (g["a1"] if g["score_a"] > g["score_b"] else g["b1"]) or ""
+        w.writerow([
+            g["id"], g["played_at"],
+            f'{g["a1"]} و {g["a2"]}', f'{g["b1"]} و {g["b2"]}',
+            g["score_a"], g["score_b"], winner, g["status"], g["recorded_by"],
+        ])
+
+    # BOM تا اکسل فارسی را درست نشان دهد
+    csv_bytes = ("\ufeff" + buf.getvalue()).encode("utf-8")
+    await msg.answer_document(
+        BufferedInputFile(csv_bytes, filename="hokm-results.csv"),
+        caption=f"📊 {len(games)} بازی — خروجی CSV (در اکسل باز کن)",
+    )
+
+    payload = {
+        "exported_at": datetime.utcnow().isoformat() + "Z",
+        "users": [
+            {"telegram_id": u.telegram_id, "first_name": u.first_name,
+             "last_name": u.last_name, "birthdate": u.birthdate,
+             "username": u.username,
+             "created_at": getattr(u, "created_at", None)}
+            for u in users
+        ],
+        "games": games,
+    }
+    json_bytes = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+    await msg.answer_document(
+        BufferedInputFile(json_bytes, filename="hokm-backup.json"),
+        caption=f"💾 نسخه‌ی کامل: {len(users)} بازیکن و {len(games)} بازی",
+    )
 
 
 @router.callback_query(F.data.startswith("adm:"))
