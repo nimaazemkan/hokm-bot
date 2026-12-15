@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -30,6 +31,17 @@ DB = ROOT / (os.getenv("DB_PATH") or "hokm.db")
 BAK = ROOT / "hokm.db.bak"
 CSV_OUT = ROOT / "backup" / "results.csv"
 HEART = ROOT / "HEARTBEAT.txt"
+
+
+def _user_count(path) -> int:
+    """تعداد کاربران یک فایل دیتابیس؛ -1 یعنی نشد."""
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        n = con.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        con.close()
+        return int(n)
+    except Exception:
+        return -1
 
 
 def log(msg: str) -> None:
@@ -99,8 +111,30 @@ def dump_csv() -> None:
 
 
 def main() -> int:
+    # 🛡 نگهبان داده: اگر نسخه‌ی قبلی کاربر داشت و نسخه‌ی تازه خالی است،
+    # اجازه نده نسخه‌ی خالی جای نسخه‌ی سالم را بگیرد.
+    prev = ROOT / "hokm.db.bak.prev"
+    had_data = False
+    if BAK.exists():
+        try:
+            shutil.copy2(BAK, prev)
+            had_data = _user_count(prev) > 0
+        except Exception as e:
+            log(f"کپی نسخه‌ی قبلی ناموفق: {e}")
+
     if not backup_db():
         return 0
+
+    now_users = _user_count(BAK)
+    if had_data and now_users <= 0:
+        log(f"⛔️ بازداشت: نسخه‌ی جدید خالی است (قبلاً کاربر داشت) — بازنویسی نشد")
+        try:
+            shutil.copy2(prev, BAK)
+        except Exception:
+            pass
+        return 0
+    if now_users >= 0:
+        log(f"کاربران در نسخه‌ی جدید: {now_users}")
 
     dump_csv()
     HEART.write_text(
