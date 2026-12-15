@@ -24,8 +24,9 @@ async def award_for_game(game: dict) -> list[tuple[int, int]]:
     خروجی: [(user_id, delta), ...] — اگر قبلاً ثبت شده باشد، خالی برمی‌گردد.
     """
     gid = game["id"]
-    if await db.game_has_coins(gid):
-        return []
+    # توجه: عمداً «اگر بازی سکه دارد، هیچ کاری نکن» را برنداشتیم —
+    # add_coin_tx برای هر (بازی، کاربر) یکتا است، پس این تابع هم
+    # idempotent است و هم می‌تواند سکه‌های ناقص را ترمیم کند.
 
     sa, sb = int(game["score_a"]), int(game["score_b"])
     if sa == sb:

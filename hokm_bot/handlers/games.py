@@ -228,10 +228,25 @@ async def confirm_save(cb: CallbackQuery, state: FSMContext) -> None:
         winners, score = "🤝 مساوی", f"{fa_num(sa)} بر {fa_num(sb)}"
 
     if auto_ok:
+        # 🪙 سکه‌ها برای تأیید خودکار هم باید ثبت شوند
+        from ..coins import award_for_game
+
+        game = await db.get_game(game_id)
+        awarded = await award_for_game(game) if game else []
+        coin_lines = ""
+        if awarded:
+            rows = []
+            for uid, delta in awarded:
+                u = users.get(uid)
+                bal = await db.coin_balance(uid)
+                sign = "➕" if delta > 0 else "➖"
+                rows.append(f"{sign} <b>{u.full_name if u else uid}</b>: "
+                            f"{'+' if delta > 0 else ''}{fa_num(delta)} → {fa_num(bal)}")
+            coin_lines = "\n\n🪙 <b>سکه‌ها</b>\n" + "\n".join(rows)
         await cb.message.edit_text(
             f"{texts.REC_AUTO_APPROVED}\n\n"
             f"{texts.REC_WINNER}: <b>{winners}</b>\n"
-            f"{texts.REC_RESULT}: {score}",
+            f"{texts.REC_RESULT}: {score}{coin_lines}",
             reply_markup=after_save_kb(game_id),
         )
         await cb.answer("✅ ثبت و تأیید شد")
