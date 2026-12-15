@@ -15,9 +15,9 @@ for line in Path("/home/user/.env").read_text(encoding="utf-8").splitlines():
 ARCHIVE = -1005992068761
 
 FAKES = [
-    (900000001, "حسن", "آزمکان", "hokm_bot/assets/img/demo_avatar1.jpg", "1985-04-22"),
-    (900000002, "سعید", "آزمکان", "hokm_bot/assets/img/demo_avatar2.jpg", "1990-11-03"),
-    (900000003, "علی", "آزمکان", None, "1993-07-15"),
+    (-900001, "حسن", "آزمکان", "hokm_bot/assets/img/demo_avatar1.jpg", "1985-04-22"),
+    (-900002, "سعید", "آزمکان", "hokm_bot/assets/img/demo_avatar2.jpg", "1990-11-03"),
+    (-900003, "علی", "آزمکان", None, "1993-07-15"),
 ]
 
 
@@ -62,8 +62,8 @@ def add(db_path: str) -> None:
     # دو بازی نمونه‌ی تأییدشده تا جدول سکه و پوسترها هم قابل تست باشد
     admin = 153365407
     if not db.execute("SELECT 1 FROM games WHERE status='approved'").fetchone():
-        samples = [((admin, 900000001), (900000002, 900000003), 7, 3, 1),
-                   ((admin, 900000002), (900000001, 900000003), 3, 7, 2)]
+        samples = [((admin, -900001), (-900002, -900003), 7, 3, 1),
+                   ((admin, -900002), (-900001, -900003), 3, 7, 2)]
         for (a1, a2), (b1, b2), sa, sb, back in samples:
             at = (now - timedelta(days=back)).isoformat(timespec="seconds")
             cur = db.execute(
