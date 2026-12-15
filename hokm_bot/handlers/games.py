@@ -1,6 +1,7 @@
 """ثبت نتیجه هر دست بازی + ساخت پوستر قهرمان."""
 from __future__ import annotations
 
+import logging
 import re
 from datetime import date
 from io import BytesIO
@@ -11,6 +12,8 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, FSInputFile, Message
 
 from .. import texts
+
+log = logging.getLogger("hokm.games")
 from ..approval import notify_admin_new_game
 from ..champion import build_poster, maybe_ai_enhance
 from ..config import ADMIN_ID, AUTO_APPROVE_ADMIN, CHARTS_DIR
@@ -244,6 +247,34 @@ async def confirm_save(cb: CallbackQuery, state: FSMContext) -> None:
     sent = await notify_admin_new_game(cb.bot, game_id)
     if not sent:
         await cb.message.answer(texts.ADMIN_SEND_FAIL)
+
+
+# ── پوسترهای فانتزی: قهرمان و بازنده ─────────────────────
+@router.callback_query(F.data.startswith("rec:fantasy:"))
+async def make_fantasy(cb: CallbackQuery, state: FSMContext) -> None:
+    """ساخت و ارسال دو پوستر فانتزی (برنده طلایی، بازنده بارانی)."""
+    from ..fantasy import send_posters
+
+    await state.clear()
+    game_id = int(cb.data.split(":")[2])
+    game = await db.get_game(game_id)
+    if game is None:
+        await cb.answer("بازی پیدا نشد", show_alert=True)
+        return
+    if game.get("status") != "approved":
+        await cb.answer("پوستر فقط برای بازی تأییدشده ساخته می‌شود", show_alert=True)
+        return
+    if int(game["score_a"]) == int(game["score_b"]):
+        await cb.answer("بازی مساوی بوده — پوستر ندارد", show_alert=True)
+        return
+
+    await cb.answer(texts.FANTASY_BUSY)
+    users = {u.telegram_id: u for u in await db.list_users()}
+    try:
+        await send_posters(cb.bot, cb.message.chat.id, game, users)
+    except Exception as e:
+        log.warning("پوستر فانتزی ناموفق: %s", e)
+        await cb.message.answer("⚠️ ساخت پوستر ناموفق بود. دوباره تلاش کن.")
 
 
 # ── پوستر قهرمان ─────────────────────────────────────────

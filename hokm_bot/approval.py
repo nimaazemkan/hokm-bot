@@ -95,10 +95,14 @@ async def notify_players(bot: Bot, game: dict, approved: bool) -> None:
             if approved and uid == game["recorded_by"]:
                 await bot.send_message(
                     uid, body,
-                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-                        InlineKeyboardButton(
+                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                        [InlineKeyboardButton(
                             text=texts.BTN_POSTER,
-                            callback_data=f"rec:poster:{game['id']}")]]))
+                            callback_data=f"rec:poster:{game['id']}")],
+                        [InlineKeyboardButton(
+                            text=texts.BTN_FANTASY,
+                            callback_data=f"rec:fantasy:{game['id']}")],
+                    ]))
             else:
                 await bot.send_message(uid, body)
         except Exception:

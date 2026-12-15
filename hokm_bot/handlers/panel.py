@@ -59,7 +59,8 @@ def panel_kb(uid: int) -> InlineKeyboardMarkup:
          InlineKeyboardButton(text="🏆 جدول سکه‌ها", callback_data="panel:board")],
         [InlineKeyboardButton(text="📊 آمار کامل", callback_data="panel:stats"),
          InlineKeyboardButton(text="⚔️ رو در رو", callback_data="panel:h2h")],
-        [InlineKeyboardButton(text="📈 نمودارهای من", callback_data="panel:charts")],
+        [InlineKeyboardButton(text="📈 نمودارهای من", callback_data="panel:charts"),
+         InlineKeyboardButton(text="🎭 قهرمان امروز", callback_data="panel:fantasy")],
     ]
     if uid == ADMIN_ID:
         rows.append([InlineKeyboardButton(text=texts.MENU_ADMIN,
@@ -190,3 +191,28 @@ async def panel_h2h(cb: CallbackQuery) -> None:
 async def panel_charts(cb: CallbackQuery) -> None:
     await cb.message.answer(texts.CHARTS_TITLE, reply_markup=charts_menu_kb(cb.from_user.id))
     await cb.answer()
+
+
+@router.callback_query(F.data == "panel:fantasy")
+async def panel_fantasy(cb: CallbackQuery) -> None:
+    """پوستر فانتزی آخرین بازی تأییدشده‌ی امروز."""
+    from datetime import date as _date
+
+    from ..fantasy import send_posters
+
+    games = await db.all_games()
+    today = _date.today().isoformat()
+    todays = [g for g in games if str(g["played_at"]).startswith(today)]
+    if not todays:
+        await cb.answer(texts.FANTASY_NONE_TODAY, show_alert=True)
+        return
+    game = todays[-1]
+    if int(game["score_a"]) == int(game["score_b"]):
+        await cb.answer("بازی امروز مساوی بوده — پوستر ندارد", show_alert=True)
+        return
+    await cb.answer(texts.FANTASY_BUSY)
+    users = {u.telegram_id: u for u in await db.list_users()}
+    try:
+        await send_posters(cb.bot, cb.message.chat.id, game, users)
+    except Exception:
+        await cb.message.answer("⚠️ ساخت پوستر ناموفق بود.")
