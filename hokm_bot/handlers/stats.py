@@ -42,11 +42,12 @@ def _badge(rank: int, stats: dict, max_wins: int) -> str:
     return " ".join(parts) + " " if parts else ""
 
 
-def _lb_text(rows: list[dict], page: int) -> str:
+async def _lb_text(rows: list[dict], page: int) -> str:
     total_pages = max(1, (len(rows) + LB_PAGE_SIZE - 1) // LB_PAGE_SIZE)
     start = page * LB_PAGE_SIZE
     chunk = rows[start:start + LB_PAGE_SIZE]
     max_wins = max((r["wins"] for r in rows), default=0)
+    balances = await db.coin_balances()
     lines = [f"{texts.LB_TITLE}", ""]
     for i, r in enumerate(chunk, start=start + 1):
         name = f"{r['user'].first_name} {r['user'].last_name}"
@@ -54,12 +55,14 @@ def _lb_text(rows: list[dict], page: int) -> str:
             lines.append(texts.LB_EMPTY_LINE.format(rank=fa_num(i), name=name))
             continue
         streak = f"🔥{fa_num(r['streak_now'])}" if r["streak_now"] >= 3 else ""
+        coins = balances.get(r["user"].telegram_id, 0)
+        coin_part = f" | 🪙 {fa_num(coins)}"
         badge = _badge(i, r, max_wins)
         lines.append(texts.LB_LINE.format(
             rank=fa_num(i), badge=badge, name=name,
             wins=fa_num(r["wins"]), games=fa_num(r["games"]),
             rate=fa_num(r["rate"]), streak=streak,
-        ).rstrip())
+        ).rstrip() + coin_part)
     if page == 0 and max_wins > 0:
         kings = [r for r in rows if r["wins"] == max_wins]
         if len(kings) == 1:
@@ -84,7 +87,7 @@ async def _send_lb(target, page: int = 0) -> None:
         return
     pages = max(1, (len(rows) + LB_PAGE_SIZE - 1) // LB_PAGE_SIZE)
     page = max(0, min(page, pages - 1))
-    await target.answer(_lb_text(rows, page), reply_markup=lb_pager(page, pages))
+    await target.answer(await _lb_text(rows, page), reply_markup=lb_pager(page, pages))
 
 
 @router.message(F.text == texts.MENU_LB)
@@ -101,7 +104,7 @@ async def lb_page(cb: CallbackQuery) -> None:
     rows = leaderboard(games, users)
     pages = max(1, (len(rows) + LB_PAGE_SIZE - 1) // LB_PAGE_SIZE)
     page = max(0, min(page, pages - 1))
-    await cb.message.edit_text(_lb_text(rows, page), reply_markup=lb_pager(page, pages))
+    await cb.message.edit_text(await _lb_text(rows, page), reply_markup=lb_pager(page, pages))
     await cb.answer()
 
 

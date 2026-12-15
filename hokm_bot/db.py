@@ -71,6 +71,18 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 );
 
 -- تبریک‌های تولد که فرستاده شده (تا دوباره تکرار نشود)
+CREATE TABLE IF NOT EXISTS coin_tx (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL,
+    delta      INTEGER NOT NULL,
+    game_id    INTEGER,
+    reason     TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_coin_game_user
+    ON coin_tx(game_id, user_id) WHERE game_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_coin_user ON coin_tx(user_id);
+
 CREATE TABLE IF NOT EXISTS birthday_greetings (
     user_id INTEGER NOT NULL,
     jyear   INTEGER NOT NULL,
@@ -420,6 +432,54 @@ class Database:
             (chat_id, msg_id, moment_id),
         )
         await self.conn.commit()
+
+    # ── سکه‌ها ────────────────────────────────────────────
+    async def add_coin_tx(self, user_id: int, delta: int,
+                          game_id: int | None = None,
+                          reason: str = "game") -> bool:
+        """ثبت تراکنش سکه. برای بازی‌ها تکراری ثبت نمی‌شود."""
+        cur = await self.conn.execute(
+            """INSERT OR IGNORE INTO coin_tx (user_id, delta, game_id, reason, created_at)
+               VALUES (?,?,?,?,?)""",
+            (user_id, delta, game_id, reason,
+             datetime.now().isoformat(timespec="seconds")),
+        )
+        await self.conn.commit()
+        return cur.rowcount > 0
+
+    async def coin_balance(self, user_id: int) -> int:
+        cur = await self.conn.execute(
+            "SELECT COALESCE(SUM(delta),0) FROM coin_tx WHERE user_id=?", (user_id,))
+        row = await cur.fetchone()
+        return int(row[0]) if row else 0
+
+    async def coin_balances(self) -> dict[int, int]:
+        cur = await self.conn.execute(
+            "SELECT user_id, SUM(delta) FROM coin_tx GROUP BY user_id")
+        rows = await cur.fetchall()
+        return {int(r[0]): int(r[1]) for r in rows}
+
+    async def coin_history(self, user_id: int, limit: int = 10) -> list[dict]:
+        cur = await self.conn.execute(
+            """SELECT * FROM coin_tx WHERE user_id=?
+               ORDER BY id DESC LIMIT ?""", (user_id, limit))
+        rows = await cur.fetchall()
+        return [dict(r) for r in rows]
+
+    async def game_has_coins(self, game_id: int) -> bool:
+        cur = await self.conn.execute(
+            "SELECT 1 FROM coin_tx WHERE game_id=? LIMIT 1", (game_id,))
+        return await cur.fetchone() is not None
+
+    async def revoke_game_coins(self, game_id: int) -> None:
+        await self.conn.execute("DELETE FROM coin_tx WHERE game_id=?", (game_id,))
+        await self.conn.commit()
+
+    async def reset_coins(self, reason_like: str = "game") -> int:
+        cur = await self.conn.execute(
+            "DELETE FROM coin_tx WHERE reason=?", (reason_like,))
+        await self.conn.commit()
+        return cur.rowcount
 
     async def get_setting(self, key: str) -> Optional[str]:
         cur = await self.conn.execute("SELECT value FROM settings WHERE key=?", (key,))

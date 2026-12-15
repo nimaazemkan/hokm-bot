@@ -17,6 +17,7 @@ MENU_LABELS: set[str] = {
     texts.MENU_RECORD, texts.MENU_LB, texts.MENU_ME, texts.MENU_H2H,
     texts.MENU_CHARTS, texts.MENU_BIRTHDAYS, texts.MENU_MOMENTS,
     texts.MENU_CHAT, texts.MENU_HELP,
+    texts.MENU_COINS, texts.MENU_PANEL, texts.MENU_ADMIN,
 }
 
 
@@ -25,6 +26,7 @@ def main_menu() -> ReplyKeyboardMarkup:
         resize_keyboard=True,
         keyboard=[
             [KeyboardButton(text=texts.MENU_RECORD), KeyboardButton(text=texts.MENU_LB)],
+            [KeyboardButton(text=texts.MENU_COINS), KeyboardButton(text=texts.MENU_PANEL)],
             [KeyboardButton(text=texts.MENU_ME), KeyboardButton(text=texts.MENU_H2H)],
             [KeyboardButton(text=texts.MENU_CHARTS), KeyboardButton(text=texts.MENU_BIRTHDAYS)],
             [KeyboardButton(text=texts.MENU_MOMENTS), KeyboardButton(text=texts.MENU_CHAT)],

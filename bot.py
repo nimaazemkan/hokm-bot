@@ -22,7 +22,8 @@ from hokm_bot.fstorage import SQLiteStorage
 from hokm_bot import backup
 from hokm_bot.db import db
 from hokm_bot.handlers import (
-    admin, birthday, chat, fallback, games, moments, start, stats,
+    admin, adminpanel, birthday, chat, fallback, games, moments, panel,
+    start, stats,
 )
 
 logging.basicConfig(
@@ -162,6 +163,8 @@ async def main() -> None:
 
     dp.include_router(start.router)
     dp.include_router(admin.router)
+    dp.include_router(adminpanel.router)  # پنل مدیر، تنظیم سکه‌ها
+    dp.include_router(panel.router)       # پنل کاربر و جدول سکه‌ها
     dp.include_router(games.router)
     dp.include_router(stats.router)
     dp.include_router(moments.router)   # گالری لحظات (فقط وقتی وسط فلوی دیگری نیست)

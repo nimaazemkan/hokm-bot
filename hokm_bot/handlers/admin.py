@@ -10,6 +10,7 @@ from .. import texts
 from ..approval import game_card, notify_players, review_kb, users_map
 from ..config import ADMIN_ID
 from ..db import db
+from ..utils import fa_num
 
 router = Router()
 
@@ -41,9 +42,9 @@ async def cmd_pending(msg: Message, state: FSMContext) -> None:
 
 
 @router.message(Command("export"))
-async def cmd_export(msg: Message) -> None:
+async def cmd_export(msg: Message, from_cb: bool = False) -> None:
     """ارسال کل آمار به‌صورت CSV و JSON (فقط مدیر)."""
-    if not _is_admin(msg.from_user.id):
+    if not from_cb and not _is_admin(msg.from_user.id):
         await msg.answer(texts.ADMIN_ONLY)
         return
 
@@ -54,6 +55,7 @@ async def cmd_export(msg: Message) -> None:
 
     games = await db.export_games()
     users = await db.list_users()
+    balances = await db.coin_balances()
 
     buf = io.StringIO()
     w = csv.writer(buf)
@@ -80,6 +82,7 @@ async def cmd_export(msg: Message) -> None:
             {"telegram_id": u.telegram_id, "first_name": u.first_name,
              "last_name": u.last_name, "birthdate": u.birthdate,
              "username": u.username,
+             "coins": balances.get(u.telegram_id, 0),
              "created_at": getattr(u, "created_at", None)}
             for u in users
         ],
@@ -115,8 +118,26 @@ async def review_game(cb: CallbackQuery, state: FSMContext) -> None:
                 (cb.message.text or "") + "\n\n✅ <b>تأیید شد</b>")
         except Exception:
             pass
+        # 🪙 سکه‌ها: برنده +۲۵۰ برای هر نفر، بازنده −۲۵۰
+        from ..coins import award_for_game
+
+        awarded = await award_for_game(game)
         await cb.answer("✅ تأیید شد")
         await notify_players(cb.bot, game, approved=True)
+        if awarded:
+            lines = []
+            for uid, delta in awarded:
+                u = await db.get_user(uid)
+                bal = await db.coin_balance(uid)
+                sign = "➕" if delta > 0 else "➖"
+                lines.append(f"{sign} <b>{u.full_name if u else uid}</b>: "
+                             f"{'+' if delta > 0 else ''}{fa_num(delta)} → "
+                             f"موجودی {fa_num(bal)}")
+            try:
+                await cb.bot.send_message(
+                    ADMIN_ID, "🪙 <b>سکه‌های این بازی ثبت شد</b>\n\n" + "\n".join(lines))
+            except Exception:
+                pass
     else:
         await db.set_game_status(game_id, "rejected", by=cb.from_user.id)
         game["status"] = "rejected"
@@ -125,5 +146,8 @@ async def review_game(cb: CallbackQuery, state: FSMContext) -> None:
                 (cb.message.text or "") + "\n\n❌ <b>رد شد</b>")
         except Exception:
             pass
+        from ..coins import revoke_for_game
+
+        await revoke_for_game(game_id)
         await cb.answer("❌ رد شد")
         await notify_players(cb.bot, game, approved=False)
