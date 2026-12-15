@@ -234,6 +234,14 @@ async def menu_charts(msg: Message, state: FSMContext) -> None:
     await msg.answer(texts.CHARTS_MENU, reply_markup=charts_menu_kb())
 
 
+@router.callback_query(F.data == "menu:charts")
+async def back_to_charts(cb: CallbackQuery) -> None:
+    """دکمه‌ی «نمودارها» در صفحه‌ی رو‌در‌رو."""
+    await cb.message.edit_text(texts.CHARTS_MENU,
+                               reply_markup=charts_menu_kb(cb.from_user.id))
+    await cb.answer()
+
+
 @router.callback_query(F.data.startswith("chart:"))
 async def send_chart(cb: CallbackQuery) -> None:
     kind = cb.data.split(":")[1]

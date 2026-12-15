@@ -221,7 +221,7 @@ async def panel_h2h(cb: CallbackQuery) -> None:
 
 @router.callback_query(F.data == "panel:charts")
 async def panel_charts(cb: CallbackQuery) -> None:
-    await cb.message.answer(texts.CHARTS_TITLE, reply_markup=charts_menu_kb(cb.from_user.id))
+    await cb.message.answer(texts.CHARTS_MENU, reply_markup=charts_menu_kb(cb.from_user.id))
     await cb.answer()
 
 

@@ -250,6 +250,18 @@ async def confirm_save(cb: CallbackQuery, state: FSMContext) -> None:
 
 
 # ── پوسترهای فانتزی: قهرمان و بازنده ─────────────────────
+@router.callback_query(F.data == "rec:cancel")
+async def cancel_record_cb(cb: CallbackQuery, state: FSMContext) -> None:
+    """دکمه‌ی شیشه‌ای «انصراف» در جریان ثبت نتیجه."""
+    await state.clear()
+    try:
+        await cb.message.edit_text("❌ ثبت نتیجه لغو شد.")
+    except Exception:
+        await cb.message.answer("❌ ثبت نتیجه لغو شد.")
+    await cb.answer()
+    await cb.message.answer(texts.REC_CANCELLED, reply_markup=main_menu())
+
+
 @router.callback_query(F.data.startswith("rec:fantasy:"))
 async def make_fantasy(cb: CallbackQuery, state: FSMContext) -> None:
     """ساخت و ارسال دو پوستر فانتزی (برنده طلایی، بازنده بارانی)."""

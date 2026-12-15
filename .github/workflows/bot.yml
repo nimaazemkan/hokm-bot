@@ -11,6 +11,11 @@ on:
   schedule:
     - cron: "*/15 * * * *"      # نگهبان: اگر زنجیره پاره شد، دوباره وصل کن
   workflow_dispatch:            # اجرای دستی
+    inputs:
+      seconds:
+        description: "مدت اجرا (ثانیه) — 0 یعنی حالت عادی ۵:۴۵"
+        required: false
+        default: "0"
 
 # یک اجرا در حال اجرا + یکی در صف؛ بقیه جایگزین صف می‌شوند
 concurrency:
@@ -54,7 +59,7 @@ jobs:
           ADMIN_ID: ${{ secrets.ADMIN_ID }}
           API_BASE_URL: ${{ secrets.API_BASE_URL }}
           PROXY_URL: ${{ secrets.PROXY_URL }}
-          RUN_SECONDS: "20700"
+          RUN_SECONDS: ${{ inputs.seconds != '0' && inputs.seconds || '20700' }}
           CI_SNAPSHOT: "1"
           DB_PATH: "hokm.db"
           MPLCONFIGDIR: "/tmp/mpl"
