@@ -4,14 +4,17 @@
 """
 from __future__ import annotations
 
+import logging
+
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
-    CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message,
+    CallbackQuery, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message,
 )
 
 from .. import texts
+from ..coinboard import build_coin_board
 from ..coins import coin_icon
 from ..config import ADMIN_ID
 from ..db import db, leaderboard, user_stats
@@ -19,6 +22,7 @@ from ..keyboards import charts_menu_kb, main_menu
 from ..utils import fa_num
 
 router = Router()
+log = logging.getLogger("hokm.panel")
 
 
 # ── جدول سکه‌ها ───────────────────────────────────────────
@@ -42,6 +46,34 @@ async def build_coins_text(uid: int | None = None) -> str:
     return "\n".join(lines)
 
 
+async def send_coin_board(bot, target, uid: int) -> None:
+    """جدول سکه‌ها را به‌صورت یک عکس می‌فرستد؛ اگر نشد، متن."""
+    import tempfile
+    from pathlib import Path
+
+    users = await db.list_users()
+    balances = await db.coin_balances()
+    if not balances or not users:
+        await target.answer(texts.COINS_EMPTY)
+        return
+
+    ranked = sorted(users, key=lambda u: -balances.get(u.telegram_id, 0))
+    rows = [(u, balances.get(u.telegram_id, 0)) for u in ranked]
+    out = Path(tempfile.gettempdir()) / "hokm_board" / "coin_board.png"
+    try:
+        await build_coin_board(bot, rows, out)
+        leader, top = rows[0]
+        caption = (
+            f"🪙 <b>جدول سکه‌ها</b> — {fa_num(len(rows))} بازیکن\n"
+            f"🥇 صدرنشین: <b>{leader.full_name}</b> با <b>{fa_num(top)}</b> سکه\n\n"
+            "هر برد <b>+۲۵۰</b> برای هر نفر | هر باخت <b>−۲۵۰</b>"
+        )
+        await target.answer_photo(FSInputFile(out), caption=caption)
+    except Exception as e:
+        log.warning("ساخت عکس جدول ناموفق: %s", e)
+        await target.answer(await build_coins_text(uid))
+
+
 @router.message(F.text == texts.MENU_COINS)
 @router.message(Command("coins"))
 async def menu_coins(msg: Message, state: FSMContext) -> None:
@@ -49,7 +81,7 @@ async def menu_coins(msg: Message, state: FSMContext) -> None:
     if await db.get_user(msg.from_user.id) is None:
         await msg.answer(texts.NOT_REGISTERED)
         return
-    await msg.answer(await build_coins_text(msg.from_user.id), reply_markup=main_menu())
+    await send_coin_board(msg.bot, msg, msg.from_user.id)
 
 
 # ── پنل من ────────────────────────────────────────────────
@@ -144,7 +176,7 @@ async def panel_coins(cb: CallbackQuery) -> None:
 
 @router.callback_query(F.data == "panel:board")
 async def panel_board(cb: CallbackQuery) -> None:
-    await cb.message.answer(await build_coins_text(cb.from_user.id))
+    await send_coin_board(cb.bot, cb.message, cb.from_user.id)
     await cb.answer()
 
 
