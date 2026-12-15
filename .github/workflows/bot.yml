@@ -55,16 +55,13 @@ jobs:
           API_BASE_URL: ${{ secrets.API_BASE_URL }}
           PROXY_URL: ${{ secrets.PROXY_URL }}
           RUN_SECONDS: "20700"
+          CI_SNAPSHOT: "1"
           DB_PATH: "hokm.db"
           MPLCONFIGDIR: "/tmp/mpl"
           PYTHONUNBUFFERED: "1"
         run: |
-          # یک نسخه‌ی فوری در شروع، بعد هر ۳۰ دقیقه
           python hokm_bot/ci_snapshot.py || true
-          ( while true; do sleep 1800; python hokm_bot/ci_snapshot.py || true; done ) &
-          SNAP=$!
           python -u bot.py
-          kill "$SNAP" 2>/dev/null || true
           python hokm_bot/ci_snapshot.py || true
 
       - name: ذخیره‌ی نهایی دیتابیس (حتی در صورت خطا)

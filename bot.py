@@ -57,6 +57,10 @@ api.telegram.org مسدود شده. سه راه حل:
 # برای اجرای دوره‌ای (مثلاً GitHub Actions): بعد از این تعداد ثانیه خودش می‌خوابد
 RUN_SECONDS = int(os.getenv("RUN_SECONDS") or 0)
 
+# در GitHub Actions: نسخه‌برداری از دیتابیس را خودِ ربات انجام می‌دهد
+# (حلقه‌ی پس‌زمینه‌ی شل در Actions کشته می‌شود، پس این کار درون پروسه است)
+CI_SNAPSHOT = os.getenv("CI_SNAPSHOT") == "1"
+
 _LOCK_SOCK: socket.socket | None = None
 LOCK_PORT = 47123
 
@@ -188,6 +192,23 @@ async def main() -> None:
 
         backup_task = asyncio.create_task(_backup_loop())
 
+        snap_task = None
+        if CI_SNAPSHOT:
+            from hokm_bot import ci_snapshot
+
+            async def _snapshot_loop() -> None:
+                while True:
+                    try:
+                        await asyncio.to_thread(ci_snapshot.main)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as e:
+                        log.warning("نسخه‌برداری ناموفق: %s", e)
+                    await asyncio.sleep(1800)
+
+            snap_task = asyncio.create_task(_snapshot_loop())
+            log.info("💾 نسخه‌برداری خودکار از دیتابیس فعال است (هر ۳۰ دقیقه)")
+
         # خاموشی نرم برای اجرای دوره‌ای
         if RUN_SECONDS > 0:
             async def _stopper() -> None:
@@ -202,6 +223,8 @@ async def main() -> None:
         finally:
             task.cancel()
             backup_task.cancel()
+            if snap_task:
+                snap_task.cancel()
     finally:
         await db.close()
         await dp.storage.close()

@@ -157,6 +157,13 @@ async def cmd_setarchive(msg: Message) -> None:
     # اولین پشتیبان را همین حالا بفرست تا مطمئن شوی کار می‌کند
     await send_backup_to_archive(msg.bot)
 
+    # ذخیره‌ی فوری در مخزن تا تنظیم با ری‌استارت از دست نرود
+    import asyncio
+    import os
+    if os.getenv("CI_SNAPSHOT") == "1":
+        from .. import ci_snapshot
+        await asyncio.to_thread(ci_snapshot.main)
+
 
 # ── دیدن گالری ───────────────────────────────────────────
 def _nav_kb(index: int, total: int) -> InlineKeyboardMarkup | None:
