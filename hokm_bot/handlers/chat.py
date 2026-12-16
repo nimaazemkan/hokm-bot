@@ -40,15 +40,9 @@ async def _name(uid: int) -> str:
 
 
 # ── شروع چت: انتخاب طرف مقابل ────────────────────────────
-@router.message(F.text == texts.MENU_CHAT)
-async def open_chat_menu(msg: Message, state: FSMContext) -> None:
-    await state.clear()
-    me = await db.get_user(msg.from_user.id)
-    if me is None:
-        await msg.answer(texts.NOT_REGISTERED_AUTO)
-        return
-
-    chats = await db.list_chats(msg.from_user.id)
+async def _private_view(uid: int):
+    """(متن، کیبورد) بخش چت خصوصی یک‌به‌یک."""
+    chats = await db.list_chats(uid)
     if chats:
         rows = []
         for c in chats[:8]:
@@ -57,15 +51,39 @@ async def open_chat_menu(msg: Message, state: FSMContext) -> None:
                 text=f"💬 {nm}", callback_data=f"chat:open:{c['peer']}")])
         rows.append([InlineKeyboardButton(text=texts.BTN_NEW_CHAT,
                                           callback_data="chat:pick:0")])
-        await msg.answer(texts.CHAT_LIST_TITLE,
-                         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        return texts.CHAT_LIST_TITLE, InlineKeyboardMarkup(inline_keyboard=rows)
+
+    users = [u for u in await db.list_users() if u.telegram_id != uid]
+    if not users:
+        return texts.CHAT_NO_PEERS, None
+    return texts.CHAT_PICK_PEER, chat_picker(users, 0)
+
+
+@router.message(F.text == texts.MENU_CHAT)
+async def open_chat_menu(msg: Message, state: FSMContext) -> None:
+    """منوی چت: گفتگوی همه (اتاق مشترک) یا چت خصوصی."""
+    await state.clear()
+    me = await db.get_user(msg.from_user.id)
+    if me is None:
+        await msg.answer(texts.NOT_REGISTERED_AUTO)
         return
 
-    users = [u for u in await db.list_users() if u.telegram_id != msg.from_user.id]
-    if not users:
-        await msg.answer(texts.CHAT_NO_PEERS)
-        return
-    await msg.answer(texts.CHAT_PICK_PEER, reply_markup=chat_picker(users, 0))
+    from .room import room_menu_kb
+
+    link = await db.get_setting("chat_link")
+    await msg.answer(texts.ROOM_MENU_TITLE, reply_markup=room_menu_kb(link))
+
+
+@router.callback_query(F.data == "chat:private")
+async def cb_chat_private(cb: CallbackQuery, state: FSMContext) -> None:
+    """ورود به بخش چت خصوصی یک‌به‌یک."""
+    await state.clear()
+    text, kb = await _private_view(cb.from_user.id)
+    if kb is None:
+        await cb.message.edit_text(text)
+    else:
+        await cb.message.edit_text(text, reply_markup=kb)
+    await cb.answer()
 
 
 @router.callback_query(F.data.startswith("chat:pick:"))

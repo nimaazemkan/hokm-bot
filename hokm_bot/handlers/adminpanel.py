@@ -16,7 +16,9 @@ from ..approval import game_card, review_kb, users_map
 from ..coins import COIN_LOSS, COIN_WIN
 from ..config import ADMIN_ID
 from ..db import db
-from ..utils import fa_money, fa_num
+import time
+
+from ..utils import fa_date, fa_money, fa_num
 
 log = logging.getLogger("hokm.admin")
 router = Router()
@@ -386,3 +388,36 @@ async def cmd_fixcoins(msg: Message) -> None:
         await msg.answer(f"🔧 <b>{fa_num(fixed)} بازی ترمیم شد</b>\n\n" + "\n".join(lines[:40]))
     else:
         await msg.answer("✅ همه‌ی بازی‌های تأییدشده سکه‌هایشان کامل است.")
+
+
+_STARTED_AT = time.time()
+
+@router.message(Command("status"))
+async def cmd_status(msg: Message) -> None:
+    """وضعیت سلامت ربات: چند نفر، چند بازی، از کی روشن است."""
+    if not _admin(msg.from_user.id):
+        await msg.answer(texts.ADMIN_ONLY)
+        return
+    import os
+    import time
+    from datetime import datetime
+
+    users = await db.list_users()
+    games = await db.all_games(status="approved")
+    balances = await db.coin_balances()
+    started = _STARTED_AT
+    up_min = int((time.time() - started) / 60)
+    run_left = int(os.getenv("RUN_SECONDS") or 0)
+    lines = [
+        "🩺 <b>وضعیت ربات</b>\n",
+        f"👥 بازیکنان: <b>{fa_num(len(users))}</b>",
+        f"🃏 بازی‌های تأییدشده: <b>{fa_num(len(games))}</b>",
+        f"💰 مجموع حساب‌ها: <b>{fa_money(sum(balances.values()))}</b> تومان",
+        f"⏱ روشن از: <b>{fa_num(up_min)}</b> دقیقه پیش",
+    ]
+    if run_left:
+        left_h = max(0, (run_left - up_min * 60)) // 60
+        lines.append(f"⏳ تا اجرای بعدی: حدود <b>{fa_num(left_h)}</b> دقیقه")
+    lines.append(f"🗓 {fa_date(datetime.now().date())}")
+    lines.append("\n<i>اگر عددها با چیزی که می‌بینی نمی‌خورد، خبرم کن.</i>")
+    await msg.answer("\n".join(lines))

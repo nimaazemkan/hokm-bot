@@ -137,6 +137,19 @@ def main() -> int:
         log(f"کاربران در نسخه‌ی جدید: {now_users}")
 
     dump_csv()
+
+    # 📚 نسخه‌ی روزانه: یک فایل برای هر روز، هیچ‌وقت پاک نمی‌شود
+    try:
+        day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        daily = ROOT / "backup" / "db" / f"{day}.db"
+        daily.parent.mkdir(parents=True, exist_ok=True)
+        if (not daily.exists()) or daily.stat().st_size != BAK.stat().st_size:
+            shutil.copy2(BAK, daily)
+            git("add", "-f", str(daily.relative_to(ROOT)))
+            log(f"نسخه‌ی روزانه ذخیره شد: backup/db/{day}.db")
+    except Exception as e:
+        log(f"نسخه‌ی روزانه ناموفق: {e}")
+
     HEART.write_text(
         datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC") + "\n",
         encoding="utf-8",

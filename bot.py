@@ -21,10 +21,7 @@ from hokm_bot.config import (ADMIN_ID, API_BASE_URL, BOT_TOKEN, DB_PATH,
 from hokm_bot.fstorage import SQLiteStorage
 from hokm_bot import backup
 from hokm_bot.db import db
-from hokm_bot.handlers import (
-    admin, adminpanel, birthday, chat, fallback, games, moments, panel,
-    start, stats,
-)
+from hokm_bot.handlers import (admin, adminpanel, birthday, chat, fallback, games, moments, panel, start, stats, room)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -168,6 +165,7 @@ async def main() -> None:
     dp.include_router(games.router)
     dp.include_router(stats.router)
     dp.include_router(moments.router)   # گالری لحظات (فقط وقتی وسط فلوی دیگری نیست)
+    dp.include_router(room.router)   # گفتگوی گروهی (اتاق مشترک)
     dp.include_router(chat.router)      # چت رله‌ای
     dp.include_router(birthday.router)  # /birthday و /setgroup
     dp.include_router(fallback.router)  # آخر از همه
@@ -207,7 +205,7 @@ async def main() -> None:
                         raise
                     except Exception as e:
                         log.warning("نسخه‌برداری ناموفق: %s", e)
-                    await asyncio.sleep(1800)
+                    await asyncio.sleep(int(os.getenv("SNAPSHOT_MINUTES", "10")) * 60)
 
             snap_task = asyncio.create_task(_snapshot_loop())
             log.info("💾 نسخه‌برداری خودکار از دیتابیس فعال است (هر ۳۰ دقیقه)")
