@@ -15,7 +15,7 @@ from ..db import (
 )
 from ..db import db
 from ..keyboards import charts_menu_kb, h2h_picker, h2h_result_kb, lb_pager, main_menu
-from ..utils import fa_date, fa_num, next_birthday
+from ..utils import fa_money, fa_date, fa_num, next_birthday
 
 router = Router()
 
@@ -56,7 +56,7 @@ async def _lb_text(rows: list[dict], page: int) -> str:
             continue
         streak = f"🔥{fa_num(r['streak_now'])}" if r["streak_now"] >= 3 else ""
         coins = balances.get(r["user"].telegram_id, 0)
-        coin_part = f" | 🪙 {fa_num(coins)}"
+        coin_part = f" | 💰 {fa_money(coins)}"
         badge = _badge(i, r, max_wins)
         lines.append(texts.LB_LINE.format(
             rank=fa_num(i), badge=badge, name=name,

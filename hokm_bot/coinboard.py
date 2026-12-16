@@ -1,5 +1,5 @@
 """
-جدول سکه‌ها به‌صورت عکس: عکس پروفایل هر بازیکن کنار نام و موجودی سکه.
+جدول حساب‌ها به‌صورت عکس: عکس پروفایل هر بازیکن کنار نام و موجودی (تومان).
 یک تصویر واحد و قابل‌اشتراک‌گذاری در گروه.
 """
 from __future__ import annotations
@@ -10,7 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from .champion import _fa, _load_fonts
-from .utils import fa_num
+from .utils import fa_num, fa_money
 
 W = 900
 HEADER = 196
@@ -105,7 +105,7 @@ async def build_coin_board(
     max_rows: int = 12,
 ) -> Path:
     """
-    ساخت عکس جدول سکه‌ها.
+    ساخت عکس جدول حساب‌ها.
     rows: لیست (کاربر، سکه) از بیشترین به کمترین.
     """
     rows = rows[:max_rows]
@@ -121,7 +121,7 @@ async def build_coin_board(
     try:
         f_head = ImageFont.truetype(str(FONT_BOLD), 56) if FONT_BOLD.exists() else f_title
         f_name = ImageFont.truetype(str(FONT_BOLD), 40) if FONT_BOLD.exists() else f_small
-        f_coin = ImageFont.truetype(str(FONT_BOLD), 44) if FONT_BOLD.exists() else f_score
+        f_coin = ImageFont.truetype(str(FONT_BOLD), 40) if FONT_BOLD.exists() else f_score
         f_rank = ImageFont.truetype(str(FONT_BOLD), 32) if FONT_BOLD.exists() else f_small
         f_sub = ImageFont.truetype(str(FONT_REGULAR), 26) if FONT_REGULAR.exists() else f_small
     except Exception:
@@ -129,11 +129,11 @@ async def build_coin_board(
         f_name = f_coin = f_rank = f_sub = f_small
 
     # ── سرصفحه ──
-    draw.text((W // 2, HEADER // 2 + 6), _fa("جدول سکه‌ها"),
+    draw.text((W // 2, HEADER // 2 + 6), _fa("جدول حساب‌ها"),
               font=f_head, fill=GOLD, anchor="mm",
               stroke_width=3, stroke_fill=(10, 12, 24))
     if f_sub:
-        draw.text((W // 2, HEADER - 34), _fa("هر برد +۲۵۰   |   هر باخت −۲۵۰"),
+        draw.text((W // 2, HEADER - 34), _fa("هر برد ۲۵۰٬۰۰۰ تومان بیشتر  |  هر باخت ۲۵۰٬۰۰۰ تومان کمتر"),
                   font=f_sub, fill=MUTED, anchor="mm")
     draw.line((PAD, HEADER - 6, W - PAD, HEADER - 6), fill=(70, 80, 120), width=2)
 
@@ -176,17 +176,26 @@ async def build_coin_board(
         color = GREEN if coins > 0 else (RED if coins < 0 else MUTED)
         # عدد را شپـ‌نمی‌کنیم تا علامت مثبت/منفی سرِ جای درست بماند
         sign = "+" if coins > 0 else ("−" if coins < 0 else "")
-        coin_text = fa_num(abs(coins))
-        pill_w = 196
+        coin_text = fa_money(abs(coins)) if abs(coins) >= 1000 else fa_num(abs(coins))
+        pill_w = 236
+        # فونت پیل بر اساس طول عدد تا سرریز نکند
+        f_pill = f_coin
+        try:
+            from PIL import ImageFont
+            from .config import FONT_BOLD
+            size = 40 if len(coin_text) <= 6 else (34 if len(coin_text) <= 8 else 28)
+            f_pill = ImageFont.truetype(str(FONT_BOLD), size) if FONT_BOLD.exists() else f_coin
+        except Exception:
+            pass
         px0 = PAD + 18
         draw.rounded_rectangle((px0, cy - 31, px0 + pill_w, cy + 31),
                                radius=20, fill=(12, 16, 32), outline=color, width=3)
         # علامت را جدا می‌کشیم تا جای‌گیری‌اش قطعی باشد (bidi روی عدد اثر نکند)
+        num_right = px0 + pill_w - 18
+        draw.text((num_right, cy - 8), coin_text, font=f_pill, fill=color, anchor="rm")
         if sign:
-            draw.text((px0 + 22, cy - 8), sign, font=f_coin, fill=color,
-                      anchor="lm")
-        draw.text((px0 + pill_w // 2 + (10 if sign else 0), cy - 8),
-                  coin_text, font=f_coin, fill=color, anchor="mm")
+            bbox = draw.textbbox((num_right, cy - 8), coin_text, font=f_pill, anchor="rm")
+            draw.text((bbox[0] - 6, cy - 8), sign, font=f_pill, fill=color, anchor="rm")
 
         # نوار نسبت، داخل پیل
         bar_w = int((abs(coins) / max_abs) * (pill_w - 26))
@@ -203,7 +212,7 @@ async def build_coin_board(
         leader, top_coins = rows[0]
         lead_name = getattr(leader, "first_name", "")
         draw.text((W // 2, fy + 26),
-                  _fa(f"صدرنشین: {lead_name} با {fa_num(top_coins)} سکه"),
+                  _fa(f"صدرنشین: {lead_name} با {fa_money(top_coins)} تومان"),
                   font=f_sub, fill=MUTED, anchor="mm")
 
     canvas = canvas.convert("RGB")

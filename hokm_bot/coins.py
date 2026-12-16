@@ -1,6 +1,6 @@
 """
-سیستم سکه: هر بازی تأییدشده، برای هر نفر از تیم برنده «+۲۵۰» و
-برای هر نفر از تیم بازنده «−۲۵۰» سکه ثبت می‌کند.
+سیستم حساب: هر بازی تأییدشده، برای هر نفر از تیم برنده «+۲۵۰٬۰۰۰ تومان»
+و برای هر نفر از تیم بازنده «−۲۵۰٬۰۰۰ تومان» ثبت می‌کند.
 
 سکه‌ها به‌صورت تراکنش ذخیره می‌شوند (نه یک عدد ثابت)، تا سابقه و
 امکان اصلاح دستی و ریست فصل وجود داشته باشد.
@@ -14,8 +14,8 @@ from .db import db
 
 log = logging.getLogger("hokm.coins")
 
-COIN_WIN = abs(int(os.getenv("COIN_WIN", "250")))
-COIN_LOSS = abs(int(os.getenv("COIN_LOSS", "250")))
+COIN_WIN = abs(int(os.getenv("COIN_WIN", "250000")))
+COIN_LOSS = abs(int(os.getenv("COIN_LOSS", "250000")))
 
 
 async def award_for_game(game: dict) -> list[tuple[int, int]]:
@@ -57,12 +57,12 @@ async def revoke_for_game(game_id: int) -> None:
 
 
 def coin_icon(balance: int) -> str:
-    if balance >= 2000:
+    if balance >= 2_000_000:
         return "💎"
-    if balance >= 1000:
+    if balance >= 1_000_000:
         return "👑"
     if balance > 0:
-        return "🪙"
+        return "💰"
     if balance == 0:
         return "⚪️"
     return "📉"

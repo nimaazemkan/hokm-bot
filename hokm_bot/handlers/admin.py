@@ -10,7 +10,7 @@ from .. import texts
 from ..approval import game_card, notify_players, review_kb, users_map
 from ..config import ADMIN_ID
 from ..db import db
-from ..utils import fa_num
+from ..utils import fa_money, fa_num
 
 router = Router()
 
@@ -132,10 +132,10 @@ async def review_game(cb: CallbackQuery, state: FSMContext) -> None:
                 sign = "➕" if delta > 0 else "➖"
                 lines.append(f"{sign} <b>{u.full_name if u else uid}</b>: "
                              f"{'+' if delta > 0 else ''}{fa_num(delta)} → "
-                             f"موجودی {fa_num(bal)}")
+                             f"موجودی {fa_money(bal)} تومان")
             try:
                 await cb.bot.send_message(
-                    ADMIN_ID, "🪙 <b>سکه‌های این بازی ثبت شد</b>\n\n" + "\n".join(lines))
+                    ADMIN_ID, "💰 <b>حساب این بازی ثبت شد</b>\n\n" + "\n".join(lines))
             except Exception:
                 pass
     else:

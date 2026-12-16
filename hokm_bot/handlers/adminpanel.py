@@ -16,7 +16,7 @@ from ..approval import game_card, review_kb, users_map
 from ..coins import COIN_LOSS, COIN_WIN
 from ..config import ADMIN_ID
 from ..db import db
-from ..utils import fa_num
+from ..utils import fa_money, fa_num
 
 log = logging.getLogger("hokm.admin")
 router = Router()
@@ -36,12 +36,12 @@ def admin_kb(pending: int) -> InlineKeyboardMarkup:
     rows = [
         [InlineKeyboardButton(text=f"⏳ در انتظار تأیید ({fa_num(pending)})",
                               callback_data="admin:pending")],
-        [InlineKeyboardButton(text="👥 بازیکنان و سکه‌ها", callback_data="admin:players"),
-         InlineKeyboardButton(text="🪙 تنظیم سکه", callback_data="admin:coins")],
+        [InlineKeyboardButton(text="👥 بازیکنان و حساب‌ها", callback_data="admin:players"),
+         InlineKeyboardButton(text="💰 تنظیم حساب", callback_data="admin:coins")],
         [InlineKeyboardButton(text="📣 پیام همگانی", callback_data="admin:broadcast"),
          InlineKeyboardButton(text="💾 خروجی آمار", callback_data="admin:export")],
-        [InlineKeyboardButton(text="🔧 بازبینی سکه‌ها", callback_data="admin:fixcoins")],
-        [InlineKeyboardButton(text="♻️ ریست فصل سکه‌ها", callback_data="admin:reset")],
+        [InlineKeyboardButton(text="🔧 بازبینی حساب‌ها", callback_data="admin:fixcoins")],
+        [InlineKeyboardButton(text="♻️ ریست فصل حساب‌ها", callback_data="admin:reset")],
         [InlineKeyboardButton(text="⚙️ تنظیمات باشگاه", callback_data="admin:settings")],
         [InlineKeyboardButton(text="👤 پنل من", callback_data="panel:back")],
     ]
@@ -57,7 +57,7 @@ async def _panel_text() -> str:
     return texts.ADMIN_PANEL.format(
         users=fa_num(len(users)), games=fa_num(len(games)),
         pending=fa_num(len(pending)), moments=fa_num(moments),
-        coins=fa_num(sum(balances.values())),
+        coins=fa_money(sum(balances.values())),
     )
 
 
@@ -125,10 +125,10 @@ async def admin_players(cb: CallbackQuery) -> None:
         await cb.answer("هنوز کسی ثبت‌نام نکرده.", show_alert=True)
         return
     ranked = sorted(users, key=lambda u: -balances.get(u.telegram_id, 0))
-    lines = ["👥 <b>بازیکنان و سکه‌ها</b>\n"]
+    lines = ["👥 <b>بازیکنان و حساب‌ها</b>\n"]
     for i, u in enumerate(ranked, 1):
         coins = balances.get(u.telegram_id, 0)
-        lines.append(f"{i}. {u.full_name} — <code>{fa_num(coins)}</code>"
+        lines.append(f"{i}. {u.full_name} — <code>{fa_money(coins)}</code> تومان"
                      f"  (id: {u.telegram_id})")
     await cb.message.answer("\n".join(lines))
     await cb.answer()
@@ -175,7 +175,7 @@ async def admin_coin_user(cb: CallbackQuery) -> None:
         return
     coins = await db.coin_balance(uid)
     await cb.message.answer(
-        f"🪙 <b>{user.full_name}</b>\nموجودی فعلی: <code>{fa_num(coins)}</code>\n\n"
+        f"💰 <b>{user.full_name}</b>\nموجودی فعلی: <code>{fa_money(coins)}</code> تومان\n\n"
         "چقدر تغییر کند؟",
         reply_markup=_coin_amount_kb(uid),
     )
@@ -195,7 +195,7 @@ async def admin_coin_add(cb: CallbackQuery) -> None:
     sign = "+" if delta > 0 else ""
     await cb.message.answer(texts.ADMIN_COIN_ADJUSTED.format(
         delta=f"{sign}{fa_num(delta)}", name=user.full_name if user else uid,
-        coins=fa_num(coins)))
+        coins=fa_money(coins)))
     await cb.answer("✅ ثبت شد")
 
 
@@ -233,7 +233,7 @@ async def admin_coin_amount(msg: Message, state: FSMContext) -> None:
     sign = "+" if delta > 0 else ""
     await msg.answer(texts.ADMIN_COIN_ADJUSTED.format(
         delta=f"{sign}{fa_num(delta)}", name=user.full_name if user else uid,
-        coins=fa_num(coins)))
+        coins=fa_money(coins)))
 
 
 # ── پیام همگانی ───────────────────────────────────────────
@@ -357,7 +357,7 @@ async def admin_settings(cb: CallbackQuery) -> None:
     archive = await db.get_setting("archive_chat")
     await cb.message.answer(texts.ADMIN_SETTINGS_SHOW.format(
         group=group or "تنظیم نشده", archive=archive or "تنظیم نشده",
-        win=fa_num(COIN_WIN), loss=fa_num(COIN_LOSS)))
+        win=fa_money(COIN_WIN), loss=fa_money(COIN_LOSS)))
     await cb.answer()
 
 

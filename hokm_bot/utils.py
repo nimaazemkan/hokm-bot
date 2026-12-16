@@ -25,6 +25,15 @@ def fa_num(value) -> str:
     return str(value).translate(_FA_DIGITS)
 
 
+def fa_money(value) -> str:
+    """مبلغ با جداکننده‌ی هزارگان فارسی: 250000 → ۲۵۰٬۰۰۰"""
+    try:
+        n = int(round(float(value)))
+    except Exception:
+        return fa_num(value)
+    return fa_num(f"{n:,}").replace(",", "٬")
+
+
 def en_digits(text: str) -> str:
     """تبدیل ارقام فارسی/عربی به لاتین (برای پردازش ورودی کاربر)."""
     return str(text).translate(_EN_DIGITS)

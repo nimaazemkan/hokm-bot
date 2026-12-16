@@ -22,7 +22,7 @@ from ..keyboards import (
     MENU_LABELS, after_save_kb, confirm_kb, main_menu, opp_picker,
     partner_picker,
 )
-from ..utils import en_digits, fa_date, fa_num
+from ..utils import fa_money, en_digits, fa_date, fa_num
 
 router = Router()
 
@@ -241,8 +241,8 @@ async def confirm_save(cb: CallbackQuery, state: FSMContext) -> None:
                 bal = await db.coin_balance(uid)
                 sign = "➕" if delta > 0 else "➖"
                 rows.append(f"{sign} <b>{u.full_name if u else uid}</b>: "
-                            f"{'+' if delta > 0 else ''}{fa_num(delta)} → {fa_num(bal)}")
-            coin_lines = "\n\n🪙 <b>سکه‌ها</b>\n" + "\n".join(rows)
+                            f"{'+' if delta > 0 else ''}{fa_money(delta)} → {fa_money(bal)} تومان")
+            coin_lines = "\n\n💰 <b>حساب‌ها</b>\n" + "\n".join(rows)
         await cb.message.edit_text(
             f"{texts.REC_AUTO_APPROVED}\n\n"
             f"{texts.REC_WINNER}: <b>{winners}</b>\n"

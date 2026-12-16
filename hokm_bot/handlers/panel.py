@@ -19,7 +19,7 @@ from ..coins import coin_icon
 from ..config import ADMIN_ID
 from ..db import db, leaderboard, user_stats
 from ..keyboards import charts_menu_kb, main_menu
-from ..utils import fa_num
+from ..utils import fa_money, fa_num
 
 router = Router()
 log = logging.getLogger("hokm.panel")
@@ -42,7 +42,7 @@ async def build_coins_text(uid: int | None = None) -> str:
         who = f"<b>{u.full_name}</b>"
         if uid and u.telegram_id == uid:
             who = f"👉 {who} 👈"
-        lines.append(f"{medal} {coin_icon(coins)} {who} — <code>{fa_num(coins)}</code>")
+        lines.append(f"{medal} {coin_icon(coins)} {who} — <code>{fa_money(coins)}</code> تومان")
     return "\n".join(lines)
 
 
@@ -64,8 +64,8 @@ async def send_coin_board(bot, target, uid: int) -> None:
         await build_coin_board(bot, rows, out)
         leader, top = rows[0]
         caption = (
-            f"🪙 <b>جدول سکه‌ها</b> — {fa_num(len(rows))} بازیکن\n"
-            f"🥇 صدرنشین: <b>{leader.full_name}</b> با <b>{fa_num(top)}</b> سکه\n\n"
+            f"💰 <b>جدول حساب‌ها</b> — {fa_num(len(rows))} بازیکن\n"
+            f"🥇 صدرنشین: <b>{leader.full_name}</b> با <b>{fa_money(top)}</b> تومان\n\n"
             "هر برد <b>+۲۵۰</b> برای هر نفر | هر باخت <b>−۲۵۰</b>"
         )
         await target.answer_photo(FSInputFile(out), caption=caption)
@@ -87,8 +87,8 @@ async def menu_coins(msg: Message, state: FSMContext) -> None:
 # ── پنل من ────────────────────────────────────────────────
 def panel_kb(uid: int) -> InlineKeyboardMarkup:
     rows = [
-        [InlineKeyboardButton(text="🪙 سکه‌های من", callback_data="panel:coins"),
-         InlineKeyboardButton(text="🏆 جدول سکه‌ها", callback_data="panel:board")],
+        [InlineKeyboardButton(text="💰 حساب من", callback_data="panel:coins"),
+         InlineKeyboardButton(text="🏆 جدول حساب‌ها", callback_data="panel:board")],
         [InlineKeyboardButton(text="📊 آمار کامل", callback_data="panel:stats"),
          InlineKeyboardButton(text="⚔️ رو در رو", callback_data="panel:h2h")],
         [InlineKeyboardButton(text="📈 نمودارهای من", callback_data="panel:charts"),
@@ -113,7 +113,7 @@ async def _panel_text(user) -> str:
     s = user_stats(games, user.telegram_id)
     if s["games"] == 0:
         body = texts.PANEL_NO_GAMES.format(name=user.first_name,
-                                           coins=fa_num(balance))
+                                           coins=fa_money(balance))
     else:
         partners = s.get("partners") or {}
         best = ""
@@ -123,7 +123,7 @@ async def _panel_text(user) -> str:
             if u2:
                 best = f"{u2.first_name} ({fa_num(partners[best_id]['wins'])} برد)"
         body = texts.PANEL_TITLE.format(
-            name=user.first_name, coins=fa_num(balance),
+            name=user.first_name, coins=fa_money(balance),
             rank=fa_num(rank), total=fa_num(len(users)),
             games=fa_num(s["games"]), wins=fa_num(s["wins"]),
             rate=fa_num(s["rate"]), partner=best or "—",
@@ -161,14 +161,14 @@ async def panel_coins(cb: CallbackQuery) -> None:
         rows = []
         for h in hist:
             sign = "➕" if h["delta"] > 0 else "➖"
-            rows.append(f"{sign} {fa_num(abs(h['delta']))} سکه — "
+            rows.append(f"{sign} {fa_money(abs(h['delta']))} تومان — "
                         f"بازی #{fa_num(h['game_id']) if h['game_id'] else '—'}")
         history = "\n".join(rows)
     else:
         history = texts.COINS_NO_HISTORY
 
     await cb.message.answer(
-        texts.COINS_MINE.format(coins=fa_num(balance), rank=fa_num(rank),
+        texts.COINS_MINE.format(coins=fa_money(balance), rank=fa_num(rank),
                                 total=fa_num(len(users)), history=history),
     )
     await cb.answer()
