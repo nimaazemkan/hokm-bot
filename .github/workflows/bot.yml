@@ -27,6 +27,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # queued workflows must restore the latest snapshot, not the old event SHA
+          ref: main
 
 
       - uses: actions/setup-python@v5
