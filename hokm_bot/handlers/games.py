@@ -31,6 +31,10 @@ class Rec(StatesGroup):
     partner = State()
     opp1 = State()
     opp2 = State()
+    admin_a1 = State()
+    admin_a2 = State()
+    admin_b1 = State()
+    admin_b2 = State()
     score = State()
     confirm = State()
 
@@ -52,7 +56,8 @@ def parse_score(text: str) -> tuple[int, int] | None:
 
 
 async def _begin(msg: Message, state: FSMContext) -> None:
-    """شروع فلوی ثبت نتیجه از دکمه منو یا دکمه «ثبت دست بعدی»."""
+    """شروع ثبت نتیجه؛ مدیر می‌تواند نتیجه‌ی هر چهار بازیکنی را ثبت کند."""
+    await state.clear()
     me = await db.get_user(msg.from_user.id)
     if me is None:
         await msg.answer(texts.NOT_REGISTERED)
@@ -61,9 +66,18 @@ async def _begin(msg: Message, state: FSMContext) -> None:
     if len(users) < 4:
         await msg.answer(texts.REC_NEED_4.format(count=fa_num(len(users))))
         return
+
+    if msg.from_user.id == ADMIN_ID:
+        await state.update_data(recorded_by=msg.from_user.id, admin_record=True)
+        await state.set_state(Rec.admin_a1)
+        await msg.answer("👥 بازیکن اولِ تیم الف را انتخاب کن:",
+                         reply_markup=opp_picker(users, 0, "admin_a1"))
+        return
+
     others = [u for u in users if u.telegram_id != msg.from_user.id]
     await state.set_state(Rec.partner)
-    await state.update_data(me=msg.from_user.id)
+    await state.update_data(me=msg.from_user.id, recorded_by=msg.from_user.id,
+                            admin_record=False)
     await msg.answer(texts.REC_CHOOSE_PARTNER, reply_markup=partner_picker(others, 0))
 
 
@@ -78,6 +92,65 @@ async def cb_menu_record(cb: CallbackQuery, state: FSMContext) -> None:
     await cb.answer()
     assert cb.message is not None
     await _begin(cb.message, state)
+
+
+# ── ثبت توسط مدیر: انتخاب آزاد چهار بازیکن ────────────────
+async def _admin_pick_player(cb: CallbackQuery, state: FSMContext,
+                             step: str, key: str, next_step: str | None,
+                             next_key: str | None, prompt: str) -> None:
+    parts = cb.data.split(":")
+    data = await state.get_data()
+    keys = ("team_a_p1", "team_a_p2", "team_b_p1", "team_b_p2")
+    used = {int(data[k]) for k in keys if k in data}
+    users = [u for u in await db.list_users() if u.telegram_id not in used]
+    if parts[2] == "page":
+        await cb.message.edit_reply_markup(
+            reply_markup=opp_picker(users, int(parts[3]), step))
+        await cb.answer()
+        return
+
+    uid = int(parts[2])
+    if uid in used:
+        await cb.answer("این بازیکن قبلاً انتخاب شده؛ یک نفر دیگر را بزن.",
+                        show_alert=True)
+        return
+    await state.update_data(**{key: uid})
+    if next_step and next_key:
+        await state.set_state(getattr(Rec, next_step))
+        next_used = used | {uid}
+        next_users = [u for u in await db.list_users()
+                      if u.telegram_id not in next_used]
+        await cb.message.edit_text(
+            prompt, reply_markup=opp_picker(next_users, 0, next_step))
+    else:
+        await state.set_state(Rec.score)
+        await cb.message.edit_text(
+            "✅ چهار بازیکن انتخاب شدند.\n"
+            "حالا امتیاز تیم الف و تیم ب را وارد کن (مثلاً ۷ بر ۳):")
+    await cb.answer()
+
+
+@router.callback_query(Rec.admin_a1, F.data.startswith("rec:admin_a1:"))
+async def admin_pick_a1(cb: CallbackQuery, state: FSMContext) -> None:
+    await _admin_pick_player(cb, state, "admin_a1", "team_a_p1", "admin_a2",
+                             "team_a_p2", "بازیکن دومِ تیم الف را انتخاب کن:")
+
+
+@router.callback_query(Rec.admin_a2, F.data.startswith("rec:admin_a2:"))
+async def admin_pick_a2(cb: CallbackQuery, state: FSMContext) -> None:
+    await _admin_pick_player(cb, state, "admin_a2", "team_a_p2", "admin_b1",
+                             "team_b_p1", "بازیکن اولِ تیم ب را انتخاب کن:")
+
+
+@router.callback_query(Rec.admin_b1, F.data.startswith("rec:admin_b1:"))
+async def admin_pick_b1(cb: CallbackQuery, state: FSMContext) -> None:
+    await _admin_pick_player(cb, state, "admin_b1", "team_b_p1", "admin_b2",
+                             "team_b_p2", "بازیکن دومِ تیم ب را انتخاب کن:")
+
+
+@router.callback_query(Rec.admin_b2, F.data.startswith("rec:admin_b2:"))
+async def admin_pick_b2(cb: CallbackQuery, state: FSMContext) -> None:
+    await _admin_pick_player(cb, state, "admin_b2", "team_b_p2", None, None, "")
 
 
 # ── انتخاب همبازی‌ها ──────────────────────────────────────
@@ -163,6 +236,11 @@ async def ask_score(msg: Message, state: FSMContext) -> None:
         return
     sa, sb = score
     data = await state.get_data()
+    if data.get("admin_record"):
+        data.update(me=data["team_a_p1"], partner=data["team_a_p2"],
+                    opp1=data["team_b_p1"], opp2=data["team_b_p2"])
+        await state.update_data(me=data["me"], partner=data["partner"],
+                                opp1=data["opp1"], opp2=data["opp2"])
     partner = await db.get_user(data["partner"])
     opp1 = await db.get_user(data["opp1"])
     opp2 = await db.get_user(data["opp2"])
@@ -182,10 +260,12 @@ async def ask_score(msg: Message, state: FSMContext) -> None:
 
     await state.update_data(score_a=sa, score_b=sb)
     await state.set_state(Rec.confirm)
+    team_a_label = "تیم الف" if data.get("admin_record") else texts.REC_TEAM_YOU
+    team_b_label = "تیم ب" if data.get("admin_record") else texts.REC_TEAM_OPP
     text = (
         f"{texts.REC_CONFIRM_TITLE}\n\n"
-        f"{texts.REC_TEAM_YOU}: <b>{me.full_name} + {partner.full_name}</b>\n"
-        f"{texts.REC_TEAM_OPP}: <b>{opp1.full_name} + {opp2.full_name}</b>\n"
+        f"{team_a_label}: <b>{me.full_name} + {partner.full_name}</b>\n"
+        f"{team_b_label}: <b>{opp1.full_name} + {opp2.full_name}</b>\n"
         f"{texts.REC_RESULT}: <b>{fa_num(sa)} بر {fa_num(sb)}</b>\n"
         f"{texts.REC_WINNER}: <b>{winners}</b>\n"
         f"{texts.REC_DATE}: {fa_date(date_now())}"
@@ -256,14 +336,15 @@ async def _send_match_frame(bot, game_id: int, game: dict,
 async def confirm_save(cb: CallbackQuery, state: FSMContext) -> None:
     data = await state.get_data()
     sa, sb = data["score_a"], data["score_b"]
-    me_id = data["me"]
+    me_id = data["me"]  # بازیکن اول تیم الف
+    recorder_id = int(data.get("recorded_by", cb.from_user.id))
 
-    # آیا این نتیجه باید تأیید مدیر را بگیرد؟
-    auto_ok = AUTO_APPROVE_ADMIN and me_id == ADMIN_ID
+    # آیا ثبت‌کننده مدیر است و نتیجه‌ی او تأیید خودکار می‌شود؟
+    auto_ok = AUTO_APPROVE_ADMIN and recorder_id == ADMIN_ID
     status = "approved" if auto_ok else "pending"
 
     game_id = await db.add_game(
-        recorded_by=me_id,
+        recorded_by=recorder_id,
         team_a=(me_id, data["partner"]),
         team_b=(data["opp1"], data["opp2"]),
         score_a=sa, score_b=sb,
@@ -272,7 +353,7 @@ async def confirm_save(cb: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
 
     saved_game = {
-        "id": game_id, "recorded_by": me_id,
+        "id": game_id, "recorded_by": recorder_id,
         "team_a_p1": me_id, "team_a_p2": data["partner"],
         "team_b_p1": data["opp1"], "team_b_p2": data["opp2"],
         "score_a": sa, "score_b": sb, "status": status,
