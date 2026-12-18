@@ -9,7 +9,7 @@ from io import BytesIO
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, FSInputFile, Message
+from aiogram.types import BufferedInputFile, CallbackQuery, FSInputFile, Message
 
 from .. import texts
 
@@ -198,6 +198,60 @@ def date_now():
     return date.today()
 
 
+async def _send_match_frame(bot, game_id: int, game: dict,
+                            users: dict[int, object]) -> None:
+    """قاب نتیجه را برای ثبت‌کننده و گروه باشگاه بفرست؛ خطای عکس ثبت نتیجه را مختل نکند."""
+    from ..match_frame import build_match_frame
+
+    ids_a = (game["team_a_p1"], game["team_a_p2"])
+    ids_b = (game["team_b_p1"], game["team_b_p2"])
+
+    async def player(uid: int) -> dict:
+        user = users.get(uid)
+        if user is None:
+            return {"name": str(uid), "photo": None}
+        photo = None
+        if user.photo_file_id:
+            try:
+                buf = BytesIO()
+                await bot.download(user.photo_file_id, destination=buf)
+                photo = buf.getvalue()
+            except Exception as exc:
+                log.info("دریافت عکس بازیکن %s نشد: %s", uid, exc)
+        return {"name": user.full_name, "photo": photo}
+
+    try:
+        team_a = [await player(uid) for uid in ids_a]
+        team_b = [await player(uid) for uid in ids_b]
+        sa, sb = int(game["score_a"]), int(game["score_b"])
+        winner = "a" if sa > sb else ("b" if sb > sa else None)
+        score = f"{fa_num(sa)} بر {fa_num(sb)}"
+        pending = game.get("status") == "pending"
+        state_text = "پیش‌نمایش؛ در انتظار تأیید مدیر" if pending else "نتیجه ثبت و تأیید شد"
+        image = build_match_frame(
+            team_a, team_b, score, fa_date(date_now()), state_text, winner)
+        caption = (f"🃏 قاب نتیجه‌ی بازی #{fa_num(game_id)}\n"
+                   f"{score} — " + ("در انتظار تأیید مدیر" if pending else "تأییدشده"))
+        targets = {int(game["recorded_by"])}
+        group_id = await db.get_setting("archive_chat")
+        if group_id:
+            try:
+                targets.add(int(group_id))
+            except (TypeError, ValueError):
+                log.warning("شناسه‌ی گروه آرشیو معتبر نیست: %r", group_id)
+        for chat_id in targets:
+            try:
+                await bot.send_photo(
+                    chat_id=chat_id,
+                    photo=BufferedInputFile(image, filename=f"hokm_result_{game_id}.png"),
+                    caption=caption,
+                )
+            except Exception as exc:
+                log.warning("ارسال قاب بازی #%s به %s ناموفق: %s", game_id, chat_id, exc)
+    except Exception:
+        log.exception("ساخت قاب نتیجه‌ی بازی #%s ناموفق بود", game_id)
+
+
 @router.callback_query(Rec.confirm, F.data == "rec:confirm")
 async def confirm_save(cb: CallbackQuery, state: FSMContext) -> None:
     data = await state.get_data()
@@ -217,6 +271,12 @@ async def confirm_save(cb: CallbackQuery, state: FSMContext) -> None:
     )
     await state.clear()
 
+    saved_game = {
+        "id": game_id, "recorded_by": me_id,
+        "team_a_p1": me_id, "team_a_p2": data["partner"],
+        "team_b_p1": data["opp1"], "team_b_p2": data["opp2"],
+        "score_a": sa, "score_b": sb, "status": status,
+    }
     users = {u.telegram_id: u for u in await db.list_users()}
     a_name = f"{users[me_id].full_name} + {users[data['partner']].full_name}"
     b_name = f"{users[data['opp1']].full_name} + {users[data['opp2']].full_name}"
@@ -250,6 +310,7 @@ async def confirm_save(cb: CallbackQuery, state: FSMContext) -> None:
             reply_markup=after_save_kb(game_id),
         )
         await cb.answer("✅ ثبت و تأیید شد")
+        await _send_match_frame(cb.bot, game_id, saved_game, users)
         return
 
     await cb.message.edit_text(
@@ -262,6 +323,7 @@ async def confirm_save(cb: CallbackQuery, state: FSMContext) -> None:
     sent = await notify_admin_new_game(cb.bot, game_id)
     if not sent:
         await cb.message.answer(texts.ADMIN_SEND_FAIL)
+    await _send_match_frame(cb.bot, game_id, saved_game, users)
 
 
 # ── پوسترهای فانتزی: قهرمان و بازنده ─────────────────────
